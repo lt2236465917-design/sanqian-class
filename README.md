@@ -4,6 +4,12 @@
   <p>离线优先的开源跨平台 AI 课程表 App（Flutter · Android &amp; iOS）</p>
   <p>Offline-First Open-Source AI Timetable &amp; Class Schedule App with Screenshot OCR, Home Screen Widgets, Calendar Sync &amp; QR Transfer</p>
   <p>
+    <a href="https://sanqianshangke.top"><strong>官网首页 (sanqianshangke.top)</strong></a> ·
+    <a href="https://sanqianshangke.top/privacy.html">隐私政策</a> ·
+    <a href="https://sanqianshangke.top/terms.html">用户协议</a>
+  </p>
+  <p>
+    <a href="https://sanqianshangke.top"><img src="https://img.shields.io/badge/Website-sanqianshangke.top-6968d9?style=flat-square" alt="Website: sanqianshangke.top" /></a>
     <img src="https://img.shields.io/badge/Platform-Android%20%7C%20iOS-5d75bd?style=flat-square" alt="Platform: Android | iOS" />
     <img src="https://img.shields.io/badge/Flutter-%3E%3D3.35.7-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter >= 3.35.7" />
     <img src="https://img.shields.io/badge/Dart-%3E%3D3.9.0-0175C2?style=flat-square&logo=dart&logoColor=white" alt="Dart >= 3.9.0" />
@@ -21,13 +27,36 @@
 
 ## 官网预览
 
-<p align="center">
-  <img src="./img/website-hero.png" alt="三千上课官网主视觉" width="100%" />
-</p>
+访问官方网站：[https://sanqianshangke.top](https://sanqianshangke.top)
 
 <p align="center">
-  <img src="./img/website-features.png" alt="三千上课官网功能一览" width="100%" />
+  <a href="https://sanqianshangke.top">
+    <img src="./img/website-hero.png" alt="三千上课官网主视觉" width="100%" />
+  </a>
 </p>
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="./img/website-rhythm.png" alt="三千上课官网：日周月三视图展示" width="100%" /><br />
+      <sub>日 / 周 / 月三视图展示</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="./img/website-features.png" alt="三千上课官网：核心功能一览" width="100%" /><br />
+      <sub>核心功能一览</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="./img/website-ai.png" alt="三千上课官网：AI 识别生成课表" width="100%" /><br />
+      <sub>AI 识别生成课表</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="./img/website-download.png" alt="三千上课官网：多平台下载入口" width="100%" /><br />
+      <sub>多平台下载入口</sub>
+    </td>
+  </tr>
+</table>
 
 ## 为什么选择三千上课？与常见同类课表 App 对比
 
