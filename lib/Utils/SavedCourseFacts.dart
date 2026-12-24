@@ -22,20 +22,14 @@ class SavedCourseFacts {
   });
 
   factory SavedCourseFacts.fromCourse(Course course) {
-    final original = _originalCourse(course);
-    final meetings = original['meetings'];
-    final rooms = meetings is List
-        ? meetings
-              .whereType<Map>()
-              .map((meeting) => _text(meeting['location']))
-              .whereType<String>()
-              .toSet()
-        : <String>{};
+    final metadata = _sourceMetadata(course);
+    final storedCourse = metadata['original_course'];
+    final original = storedCourse is Map ? storedCourse : const {};
     return SavedCourseFacts(
       teacher: _writtenOrRecovered(course.teacher, _text(original['teacher'])),
       classroom: _writtenOrRecovered(
         course.classroom,
-        rooms.length == 1 ? rooms.single : null,
+        _originalRoom(metadata['original_meeting'], original['meetings']),
       ),
       courseCode: _writtenOrRecovered(
         course.classNumber,
@@ -52,18 +46,29 @@ class SavedCourseFacts {
       (classroom ?? '').trim().isEmpty ? '地点待定' : classroom!.trim();
 }
 
-Map<String, dynamic> _originalCourse(Course course) {
+Map<String, dynamic> _sourceMetadata(Course course) {
   try {
     final data = jsonDecode(course.data ?? '{}');
     if (data is! Map) return {};
     final metadata = data[ScheduleImportService.rowMetadataKey];
-    if (metadata is! Map) return {};
-    final original = metadata['original_course'];
-    if (original is Map) return Map<String, dynamic>.from(original);
+    if (metadata is Map) return Map<String, dynamic>.from(metadata);
+    return {
+      'original_course': {'section': data['local_section']},
+    };
   } on FormatException {
     return {};
   }
-  return {};
+}
+
+String? _originalRoom(dynamic meeting, dynamic meetings) {
+  if (meeting is Map) return _text(meeting['location']);
+  // Without row-level evidence, a room is safe only if every original
+  // meeting agrees, including meetings whose location is still unknown.
+  if (meetings is! List) return null;
+  final rooms = meetings
+      .map((item) => item is Map ? _text(item['location']) : null)
+      .toSet();
+  return rooms.length == 1 ? rooms.single : null;
 }
 
 String? _writtenOrRecovered(String? column, String? recovered) {

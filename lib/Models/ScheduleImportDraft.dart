@@ -368,14 +368,17 @@ class ScheduleImportCourseDraft {
         _plainText(json['教学班']),
         _plainText(json['班号']),
       ),
-      teacher: _firstNonEmpty(
-        _personName(json['teacher']),
-        _personName(json['教师']),
-        _personName(json['老师']),
-        _personName(json['任课教师']),
-        _agreed(meetingTeachers),
-        _labeledPerson(sourceText),
-      ),
+      // The original source stays available for review after a manual clear.
+      teacher: raw['teacherClearedByUser'] == true
+          ? null
+          : _firstNonEmpty(
+              _personName(json['teacher']),
+              _personName(json['教师']),
+              _personName(json['老师']),
+              _personName(json['任课教师']),
+              _agreed(meetingTeachers),
+              _labeledPerson(sourceText),
+            ),
       meetings: placed,
       pendingReason: _asString(json['pendingReason']),
       raw: raw,

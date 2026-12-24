@@ -1,16 +1,59 @@
-// import 'package:flutter/material.dart';
 import 'package:scoped_model/scoped_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sanqian_class/Utils/ThemeUtil.dart';
 import '../../Resources/Constant.dart';
 
 mixin ThemeStateModel on Model {
+  bool _launchAnimation = true;
+  bool _launchSound = true;
+  bool _savingLaunch = false;
+  bool _savingMode = false;
+
+  bool get launchAnimation => _launchAnimation;
+  bool get launchSound => _launchSound;
+  bool get savingLaunch => _savingLaunch;
+  bool get savingMode => _savingMode;
+
+  Future<bool> changeLaunchSetting({bool? animation, bool? sound}) async {
+    if (_savingLaunch) return false;
+    _savingLaunch = true;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (animation != null) {
+        if (!await prefs.setBool('showLaunchAnimation', animation)) {
+          await prefs.reload();
+          return false;
+        }
+        _launchAnimation = animation;
+      }
+      if (sound != null) {
+        if (!await prefs.setBool('playLaunchSound', sound)) {
+          await prefs.reload();
+          return false;
+        }
+        _launchSound = sound;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      _savingLaunch = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> initThemeState() async {
     final sp = await SharedPreferences.getInstance();
 
     _themeIndex = sp.getInt("themeIndex") ?? 0;
-    _themeModeIndex = sp.getInt("themeModeIndex") ?? 0;
+    final mode = sp.getInt("themeModeIndex") ?? 0;
+    _themeModeIndex = mode >= 0 && mode < Constant.themeModeList.length
+        ? mode
+        : 0;
     _themeCustomColor = sp.getString("themeCustomColor") ?? '';
+    _launchAnimation = sp.getBool('showLaunchAnimation') ?? true;
+    _launchSound = sp.getBool('playLaunchSound') ?? true;
 
     _material3ColorForLight =
         sp.getBool("themeMaterial3ColorForLight") ?? false;
@@ -47,17 +90,36 @@ mixin ThemeStateModel on Model {
 
   get themeModeIndex => _themeModeIndex;
 
-  void changeThemeMode(int themeModeIndex) async {
-    _themeModeIndex = themeModeIndex;
+  Future<bool> changeThemeMode(int index) async {
+    if (index == _themeModeIndex) return true;
+    if (_savingMode || index < 0 || index >= Constant.themeModeList.length) {
+      return false;
+    }
+    _savingMode = true;
     notifyListeners();
-    SharedPreferences sp = await SharedPreferences.getInstance();
-    sp.setInt("themeModeIndex", themeModeIndex);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setInt('themeModeIndex', index)) {
+        await prefs.reload();
+        return false;
+      }
+      _themeModeIndex = index;
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      _savingMode = false;
+      notifyListeners();
+    }
   }
 
   Future<int> getThemeMode() async {
     SharedPreferences sp = await SharedPreferences.getInstance();
-    _themeModeIndex = sp.getInt("themeModeIndex") ?? 0;
-    return themeModeIndex;
+    final index = sp.getInt('themeModeIndex') ?? 0;
+    _themeModeIndex = index >= 0 && index < Constant.themeModeList.length
+        ? index
+        : 0;
+    return _themeModeIndex!;
   }
 
   String? _themeCustomColor;

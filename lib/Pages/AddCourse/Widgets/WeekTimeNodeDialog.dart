@@ -39,8 +39,14 @@ class _WeekTimeNodeDialogState extends State<WeekTimeNodeDialog> {
       startIndex,
       _periods.length - 1,
     );
-    final start = _clock(_periods[startIndex]['start'], fallbackHour: 8);
-    final end = _clock(_periods[endIndex]['end'], fallbackHour: 9);
+    final start = _clock(
+      _node['startClock'] ?? _periods[startIndex]['start'],
+      fallbackHour: 8,
+    );
+    final end = _clock(
+      _node['endClock'] ?? _periods[endIndex]['end'],
+      fallbackHour: 9,
+    );
     _startHour = start.$1;
     _startMinute = start.$2;
     _endHour = end.$1;
@@ -132,8 +138,8 @@ class _WeekTimeNodeDialogState extends State<WeekTimeNodeDialog> {
               ],
             ),
             const SizedBox(height: 8),
-            SizedBox(
-              height: 40,
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 40),
               child: Text(
                 _ordered
                     ? '${Constant.WEEK_WITHOUT_BIAS[_weekday]} ${_hhmm(_startHour, _startMinute)}–${_hhmm(_endHour, _endMinute)}'

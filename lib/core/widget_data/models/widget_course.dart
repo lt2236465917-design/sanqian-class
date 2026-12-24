@@ -118,8 +118,6 @@ class WidgetCourse {
     final timeCount = courseMap['timeCount'] ?? 0;
     final periodCount = timeCount + 1;
 
-    print('[WidgetCourse] Converting: ${courseMap['name']} - startTime=$startPeriod, timeCount=$timeCount -> periodCount=$periodCount');
-
     return WidgetCourse(
       id: courseMap['id']?.toString() ?? '',
       name: courseMap['name']?.toString() ?? '',

@@ -27,10 +27,7 @@ class NativeDataBridge {
   /// 发送 Widget 数据到原生平台
   Future<bool> sendWidgetData(WidgetScheduleData data) async {
     try {
-      print('[NativeDataBridge] 准备发送 Widget 数据到原生平台...');
       final dataJson = data.toJson();
-      print('[NativeDataBridge] JSON 序列化成功，数据大小: ${dataJson.toString().length} 字符');
-      print('[NativeDataBridge] 调用 MethodChannel: sendWidgetData');
 
       final result = await _channel.invokeMethod('sendWidgetData', {
         'data': dataJson,
@@ -38,16 +35,8 @@ class NativeDataBridge {
         'platform': _getCurrentPlatform(),
       });
 
-      print('[NativeDataBridge] MethodChannel 调用完成，返回值: $result');
-      if (result == true) {
-        print('[NativeDataBridge] ✅ 原生平台确认接收成功');
-      } else {
-        print('[NativeDataBridge] ⚠️ 原生平台返回: $result');
-      }
       return result == true;
-    } catch (e, stackTrace) {
-      print('[NativeDataBridge] ❌ 发送 Widget 数据失败: $e');
-      print('[NativeDataBridge] StackTrace: $stackTrace');
+    } catch (_) {
       return false;
     }
   }
@@ -63,7 +52,6 @@ class NativeDataBridge {
       });
       return result == true;
     } catch (e) {
-      print('发送 Live Activity 数据失败: $e');
       return false;
     }
   }
@@ -98,7 +86,6 @@ class NativeDataBridge {
       final result = await _channel.invokeMethod('sendUnifiedDataPackage', package);
       return result == true;
     } catch (e) {
-      print('发送统一数据包失败: $e');
       return false;
     }
   }
@@ -109,7 +96,6 @@ class NativeDataBridge {
       final result = await _channel.invokeMethod('refreshWidgets');
       return result == true;
     } catch (e) {
-      print('刷新 Widget 失败: $e');
       return false;
     }
   }
@@ -120,7 +106,6 @@ class NativeDataBridge {
       final result = await _channel.invokeMethod('refreshLiveActivities');
       return result == true;
     } catch (e) {
-      print('刷新 Live Activities 失败: $e');
       return false;
     }
   }
@@ -131,7 +116,6 @@ class NativeDataBridge {
       final result = await _channel.invokeMethod('getDataStatus');
       return result != null ? Map<String, dynamic>.from(result) : null;
     } catch (e) {
-      print('获取原生数据状态失败: $e');
       return null;
     }
   }
@@ -156,7 +140,6 @@ class NativeDataBridge {
       });
       return result == true;
     } catch (e) {
-      print('发送压缩数据失败: $e');
       return false;
     }
   }
@@ -167,7 +150,6 @@ class NativeDataBridge {
       final result = await _channel.invokeMethod('clearCache');
       return result == true;
     } catch (e) {
-      print('清理原生缓存失败: $e');
       return false;
     }
   }
@@ -175,16 +157,12 @@ class NativeDataBridge {
   /// 调试：从原生端读取 Widget 数据
   Future<Map<String, dynamic>?> debugReadWidgetData() async {
     try {
-      print('[NativeDataBridge] 🔍 调试：从原生端读取 Widget 数据');
       final result = await _channel.invokeMethod('debugReadWidgetData');
       if (result != null) {
-        print('[NativeDataBridge] ✅ 成功读取数据');
         return Map<String, dynamic>.from(result);
       }
-      print('[NativeDataBridge] ⚠️ 未找到数据');
       return null;
     } catch (e) {
-      print('[NativeDataBridge] ❌ 读取失败: $e');
       return null;
     }
   }

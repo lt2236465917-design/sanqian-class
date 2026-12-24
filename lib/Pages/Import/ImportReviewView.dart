@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../Components/ScheduleDesign.dart';
+import '../../Components/ScheduleDraftGuard.dart';
 import '../../Utils/States/MainState.dart';
 import '../../Models/CourseTableModel.dart';
 import '../../Models/ScheduleImportDraft.dart';
@@ -20,6 +21,44 @@ enum _ImportStage {
   comparing,
   confirming,
   saving,
+}
+
+enum _ReviewFilter { all, time, location }
+
+/// Keep the source index when filtering so an edit always targets the
+/// arrangement the student opened. Filters never affect the saved draft.
+class _ReviewEntry {
+  final int index;
+  final String name;
+  final String summary;
+  final List<String> timeGaps;
+  final bool missingLocation;
+  late final String keywords = '$name $summary'.toLowerCase();
+
+  _ReviewEntry(
+    this.index,
+    this.name,
+    this.summary,
+    this.timeGaps,
+    this.missingLocation,
+  );
+
+  factory _ReviewEntry.fromCourse(int index, Map<String, dynamic> value) {
+    final course = ScheduleImportCourseDraft.fromJson(value);
+    final meetings = course.meetings;
+    return _ReviewEntry(
+      index,
+      course.name,
+      ScheduleImportPresentation.courseSummary(value),
+      [
+        if (meetings.isEmpty) '缺上课安排',
+        if (meetings.any((m) => m.weekday == null)) '缺星期',
+        if (meetings.any((m) => m.weeks?.isNotEmpty != true)) '缺周次',
+        if (meetings.any((m) => !m.hasClock)) '缺钟点',
+      ],
+      meetings.any((m) => (m.location ?? '').trim().isEmpty),
+    );
+  }
 }
 
 /// Input adapters produce draft fields; this is the only route that commits them.
@@ -48,8 +87,15 @@ class ImportReviewView extends StatefulWidget {
 class _ImportReviewViewState extends State<ImportReviewView> {
   final _school = TextEditingController(text: '中国艺术研究院');
   final _term = TextEditingController();
-  DateTime? _monday;
-  List<Map<String, dynamic>> _courses = [];
+  DateTime? _draftMonday, _savedMonday;
+  DateTime? get _monday => _savedMonday ?? _draftMonday;
+  bool get _canChooseMonday => !_busy && _savedMonday == null;
+  final _search = TextEditingController();
+  _ReviewFilter _filter = _ReviewFilter.all;
+  late List<Map<String, dynamic>> _courses;
+  late List<_ReviewEntry> _entries;
+  bool _coursesEdited = false;
+  bool _committed = false;
   List<Map> _tables = [];
   int? _target;
   _ImportStage _stage = _ImportStage.idle;
@@ -88,8 +134,21 @@ class _ImportReviewViewState extends State<ImportReviewView> {
           ? const []
           : widget.expectedCourseNames,
     );
-    _courses = _copyCourses(_preparation.courses);
+    _loadCourses();
     _loadTables();
+  }
+
+  void _loadCourses() {
+    _courses = _copyCourses(_preparation.courses);
+    _entries = [
+      for (final (i, course) in _courses.indexed)
+        _ReviewEntry.fromCourse(i, course),
+    ];
+  }
+
+  void _clearFilters() {
+    _search.clear();
+    _filter = _ReviewFilter.all;
   }
 
   Future<void> _loadTables() async {
@@ -158,7 +217,7 @@ class _ImportReviewViewState extends State<ImportReviewView> {
     }).toList();
     if (!_schoolEdited) _school.text = '中国艺术研究院';
     if (!_termEdited) _term.clear();
-    if (!_mondayEdited) _monday = null;
+    _savedMonday = null;
     _metadataNote = matches.length > 1 ? '存在多个已保存学期，请填写学期或选择已有课表。' : null;
     if (matches.length != 1) return;
     final table = matches.single;
@@ -184,13 +243,10 @@ class _ImportReviewViewState extends State<ImportReviewView> {
     }
     final raw = table['metadata']['semester_start_monday'];
     final monday = raw is String ? DateTime.tryParse(raw) : null;
-    if (!_mondayEdited &&
-        monday != null &&
+    if (monday != null &&
         monday.weekday == DateTime.monday &&
-        monday.year >= 2020 &&
-        monday.year <= 2040 &&
         raw == monday.toIso8601String().split('T').first) {
-      _monday = monday;
+      _savedMonday = monday;
     }
   }
 
@@ -211,11 +267,13 @@ class _ImportReviewViewState extends State<ImportReviewView> {
     }
     _school.dispose();
     _term.dispose();
+    _search.dispose();
     super.dispose();
   }
 
   Future<void> _selectFirstMonday() async {
-    if (_busy) return;
+    if (!_canChooseMonday) return;
+    FocusManager.instance.primaryFocus?.unfocus();
     final day = await showDatePicker(
       context: context,
       initialDate: _monday,
@@ -226,7 +284,7 @@ class _ImportReviewViewState extends State<ImportReviewView> {
     );
     if (day != null && mounted) {
       setState(() {
-        _monday = day;
+        _draftMonday = day;
         _mondayEdited = true;
         _error = null;
       });
@@ -234,6 +292,7 @@ class _ImportReviewViewState extends State<ImportReviewView> {
   }
 
   Future<void> _edit(int index) async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final result = await Navigator.of(context).push<Map<String, dynamic>>(
       MaterialPageRoute(
         builder: (_) => _CourseEditor(
@@ -252,7 +311,8 @@ class _ImportReviewViewState extends State<ImportReviewView> {
               ? const []
               : widget.expectedCourseNames,
         );
-        _courses = _copyCourses(_preparation.courses);
+        _coursesEdited = true;
+        _loadCourses();
       });
     }
   }
@@ -263,6 +323,7 @@ class _ImportReviewViewState extends State<ImportReviewView> {
     final accepted = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
+        scrollable: true,
         title: Text(
           withOCR || recheck
               ? 'AI 复核课表'
@@ -431,7 +492,8 @@ class _ImportReviewViewState extends State<ImportReviewView> {
       setState(() {
         _beforeAI = _copyCourses(_courses);
         _preparation = prepared;
-        _courses = _copyCourses(prepared.courses);
+        _clearFilters();
+        _loadCourses();
         if (!withOCR) _portalAICompleted = true;
       });
       ScheduleFeedback.success(context, 'AI 结果已采用，请继续核对');
@@ -896,11 +958,15 @@ class _ImportReviewViewState extends State<ImportReviewView> {
   }
 
   Future<void> _save() async {
-    if (_needsPortalAI || _busy || _loadingTables || _courses.isEmpty) {
+    if (_needsPortalAI ||
+        _busy ||
+        _loadingTables ||
+        _courses.isEmpty ||
+        _committed) {
       return;
     }
+    FocusManager.instance.primaryFocus?.unfocus();
     final model = MainStateModel.of(context);
-    var committed = false;
     setState(() {
       _stage = _ImportStage.comparing;
       _triedSave = true;
@@ -963,6 +1029,22 @@ class _ImportReviewViewState extends State<ImportReviewView> {
                   ScheduleStatusBadge('变更 ${diff.changed.length}'),
                   ScheduleStatusBadge('移除 ${diff.removed.length}'),
                   ScheduleStatusBadge('待定 ${diff.pending.length}'),
+                  if (diff.conflicts.isNotEmpty)
+                    Text(
+                      '部分安排与本地修改冲突或无法准确匹配。这些内容会沿用原课表，其余变化正常保存。'
+                      '${diff.conflictCourseNames.isEmpty ? '' : '\n涉及课程：${diff.conflictCourseNames.join('、')}'}',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  if (diff.removed.isNotEmpty)
+                    Text(
+                      '将移除以下课程中本次未识别到的安排，请对照原课表检查漏课。\n'
+                      '${diff.details.where((entry) => entry['incoming'] == null).map((entry) => entry['name']).toSet().join('、')}',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -989,15 +1071,39 @@ class _ImportReviewViewState extends State<ImportReviewView> {
         legacyBindings: bindings,
         periods: periods,
       );
-      committed = true;
+      _committed = true;
       await model.changeclassTable(result.tableId);
+      if (mounted &&
+          (result.conflicts.isNotEmpty || result.preservedDeleted > 0)) {
+        await showDialog<void>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            scrollable: true,
+            title: const Text('导入结果'),
+            content: Text(
+              [
+                if (result.conflicts.isNotEmpty)
+                  '部分变化未应用，冲突处已保留本地内容。请核对${diff.conflictCourseNames.isEmpty ? '相关课程' : diff.conflictCourseNames.join('、')}。',
+                if (result.preservedDeleted > 0)
+                  '此前删除的 ${result.preservedDeleted} 条安排未恢复。',
+              ].join('\n'),
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: const Text('知道了'),
+              ),
+            ],
+          ),
+        );
+      }
       if (mounted) {
         Navigator.pop(context, true);
       }
     } catch (e) {
       if (mounted) {
         setState(
-          () => _error = committed
+          () => _error = _committed
               ? '课表已保存，但页面未能刷新。请返回设置重新选择该课表。'
               : ScheduleFeedback.message(
                   e,
@@ -1011,7 +1117,24 @@ class _ImportReviewViewState extends State<ImportReviewView> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => ScheduleDraftGuard(
+    discardMessage: widget.imagePaths.isNotEmpty
+        ? '离开后将丢失这次识别和核对结果，已选图片会保留在上一步。'
+        : '离开后，本次核对的内容不会保留。',
+    changed:
+        !_committed &&
+        ((widget.imagePaths.isNotEmpty && _courses.isNotEmpty) ||
+            _schoolEdited ||
+            _termEdited ||
+            _mondayEdited ||
+            _coursesEdited ||
+            _portalAICompleted ||
+            _beforeAI != null),
+    saving: _stage == _ImportStage.saving,
+    child: _review(context),
+  );
+
+  Widget _review(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: Text(_needsPortalAI ? 'AI 识别网页课表' : '核对导入课表'),
       actions: [
@@ -1042,19 +1165,24 @@ class _ImportReviewViewState extends State<ImportReviewView> {
                 FilledButton(
                   onPressed:
                       _busy ||
+                          _committed ||
                           _loadingTables ||
                           _courses.isEmpty ||
                           _needsPortalAI
                       ? null
                       : _save,
-                  child: Text(switch (_stage) {
-                    _ImportStage.idle => '保存课表',
-                    _ImportStage.recognizing => 'AI 正在识别…',
-                    _ImportStage.reviewingAI => '等待核对 AI 结果',
-                    _ImportStage.comparing => '正在比较导入变化…',
-                    _ImportStage.confirming => '等待确认保存',
-                    _ImportStage.saving => '正在保存课表…',
-                  }),
+                  child: Text(
+                    _committed
+                        ? '课表已保存'
+                        : switch (_stage) {
+                            _ImportStage.idle => '保存课表',
+                            _ImportStage.recognizing => 'AI 正在识别…',
+                            _ImportStage.reviewingAI => '等待核对 AI 结果',
+                            _ImportStage.comparing => '正在比较导入变化…',
+                            _ImportStage.confirming => '等待确认保存',
+                            _ImportStage.saving => '正在保存课表…',
+                          },
+                  ),
                 ),
                 if (_tablesFailed)
                   TextButton(
@@ -1165,25 +1293,33 @@ class _ImportReviewViewState extends State<ImportReviewView> {
                   ),
                 const SizedBox(height: 16),
                 Semantics(
-                  button: true,
-                  label: '第一周周一',
+                  button: _savedMonday == null,
+                  label: _savedMonday == null
+                      ? '第一周周一'
+                      : '第一周周一，沿用已有课表日期，可在管理学期课表中校准',
                   value: _monday == null
                       ? '未选择'
                       : '${_monday!.year}-${_monday!.month}-${_monday!.day}',
-                  onTap: _busy ? null : _selectFirstMonday,
+                  onTap: _canChooseMonday ? _selectFirstMonday : null,
                   excludeSemantics: true,
-                  enabled: !_busy,
+                  enabled: _canChooseMonday,
                   child: InkWell(
                     key: const ValueKey('first-week-monday'),
                     borderRadius: BorderRadius.circular(16),
-                    onTap: _busy ? null : _selectFirstMonday,
+                    onTap: _canChooseMonday ? _selectFirstMonday : null,
                     child: InputDecorator(
                       decoration: InputDecoration(
                         labelText: '第一周周一',
-                        helperText: '用于计算课程日期，请按校历选择，可早于正式开学日。',
+                        helperText: _savedMonday == null
+                            ? '用于计算课程日期，请按校历选择，可早于正式开学日。'
+                            : '沿用已有课表的日期。如需调整，请在“管理学期课表”中校准。',
                         helperMaxLines: 2,
                         enabled: !_busy,
-                        suffixIcon: const Icon(Icons.calendar_today_outlined),
+                        suffixIcon: Icon(
+                          _savedMonday == null
+                              ? Icons.calendar_today_outlined
+                              : Icons.lock_outline,
+                        ),
                         errorText: _triedSave && _monday == null
                             ? '请选择学期第一周的周一'
                             : null,
@@ -1226,23 +1362,7 @@ class _ImportReviewViewState extends State<ImportReviewView> {
                         }),
                 ),
                 const SizedBox(height: 16),
-                for (var i = 0; i < _courses.length; i++)
-                  Card(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 10,
-                      ),
-                      title: Text(
-                        '${_courses[i]['name'] ?? ''}',
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      subtitle: Text(_summary(_courses[i])),
-                      trailing: const Icon(Icons.edit_outlined),
-                      onTap: _busy ? null : () => _edit(i),
-                    ),
-                  ),
+                if (_entries.isNotEmpty) ..._courseList(context),
               ],
             ),
           ),
@@ -1250,6 +1370,117 @@ class _ImportReviewViewState extends State<ImportReviewView> {
       ),
     ),
   );
+  List<Widget> _courseList(BuildContext context) {
+    final words = _search.text.trim().toLowerCase().split(RegExp(r'\s+'));
+    final visible = _entries.where((entry) {
+      if (_filter == _ReviewFilter.time && entry.timeGaps.isEmpty) return false;
+      if (_filter == _ReviewFilter.location && !entry.missingLocation) {
+        return false;
+      }
+      return words.every(entry.keywords.contains);
+    }).toList();
+    final times = _entries.where((e) => e.timeGaps.isNotEmpty).length;
+    final rooms = _entries.where((e) => e.missingLocation).length;
+    final filtered =
+        _filter != _ReviewFilter.all || _search.text.trim().isNotEmpty;
+    final enabled = !_busy && !_committed;
+    return [
+      if (_entries.length >= 5 || _search.text.isNotEmpty) ...[
+        TextField(
+          controller: _search,
+          enabled: enabled,
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search_rounded),
+            hintText: '查课程、教师、教室或课程编码',
+            suffixIcon: _search.text.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: '清空搜索',
+                    onPressed: () => setState(_search.clear),
+                    icon: const Icon(Icons.cancel_rounded),
+                  ),
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: 8),
+      ],
+      if ((_entries.length > 1 && times + rooms > 0) ||
+          _filter != _ReviewFilter.all)
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final item in {
+              _ReviewFilter.all: '全部 ${_entries.length}',
+              if (times > 0 || _filter == _ReviewFilter.time)
+                _ReviewFilter.time: '核对时间 $times',
+              if (rooms > 0 || _filter == _ReviewFilter.location)
+                _ReviewFilter.location: '缺地点 $rooms',
+            }.entries)
+              ChoiceChip(
+                selected: _filter == item.key,
+                label: Text(item.value),
+                onSelected: enabled
+                    ? (_) => setState(() => _filter = item.key)
+                    : null,
+              ),
+          ],
+        ),
+      if (filtered)
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            '显示 ${visible.length} 门，保存时包含全部 ${_entries.length} 门',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+      if (visible.isEmpty)
+        TextButton.icon(
+          onPressed: enabled ? () => setState(_clearFilters) : null,
+          icon: const Icon(Icons.filter_alt_off_outlined),
+          label: const Text('没有匹配课程，清除筛选'),
+        ),
+      const SizedBox(height: 8),
+      for (final entry in visible)
+        Card(
+          key: ValueKey('review-course-${entry.index}'),
+          margin: const EdgeInsets.only(bottom: 12),
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 10,
+            ),
+            title: Text(
+              entry.name,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (entry.timeGaps.isNotEmpty || entry.missingLocation)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final gap in entry.timeGaps)
+                          ScheduleStatusBadge(gap, emphasized: true),
+                        if (entry.missingLocation)
+                          const ScheduleStatusBadge('缺地点'),
+                      ],
+                    ),
+                  ),
+                Text(entry.summary),
+              ],
+            ),
+            trailing: const Icon(Icons.edit_outlined),
+            onTap: enabled ? () => _edit(entry.index) : null,
+          ),
+        ),
+    ];
+  }
+
   String _summary(Map<String, dynamic> course) =>
       ScheduleImportPresentation.courseSummary(course);
 }
@@ -1272,6 +1503,52 @@ class _CourseEditorState extends State<_CourseEditor> {
   late final List<int> _displayOrder;
   String? _error;
   bool _showFieldErrors = false;
+  bool _changed = false;
+
+  void _update(VoidCallback edit) {
+    setState(() {
+      edit();
+      _changed = true;
+      _error = null;
+    });
+  }
+
+  void _textChanged(String value) {
+    if (!_changed || _error != null || _showFieldErrors) {
+      _update(() => _showFieldErrors = false);
+    }
+  }
+
+  Future<void> _removeMeeting(int index, int position) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final remove = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: Text('移除安排 ${position + 1}？'),
+        content: Text(
+          _displayOrder.length == 1
+              ? '课程会保留为待安排，之后可以补充新的时间和地点。'
+              : '只从本次导入草稿中移除这条安排，其他安排将保留。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('移除安排'),
+          ),
+        ],
+      ),
+    );
+    if (remove == true && mounted) {
+      // Retain source indices and their raw metadata for every remaining row.
+      _update(() => _displayOrder.remove(index));
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1342,7 +1619,9 @@ class _CourseEditorState extends State<_CourseEditor> {
     try {
       final original = (widget.course['meetings'] as List? ?? []);
       final meetings = <Map<String, dynamic>>[];
+      final retained = _displayOrder.toSet();
       for (var i = 0; i < _meetings.length; i++) {
+        if (!retained.contains(i)) continue;
         final m = _meetings[i];
         final weeks = m['weeks']!.text.trim();
         final old = i < original.length
@@ -1381,6 +1660,17 @@ class _CourseEditorState extends State<_CourseEditor> {
         for (final e in _fields.entries) e.key: e.value.text.trim(),
         'meetings': meetings,
       };
+      if (data['teacher'] != widget.course['teacher']) {
+        final raw = Map<String, dynamic>.from(
+          widget.course['raw'] as Map? ?? {},
+        );
+        if (data['teacher'] == '' && widget.course['teacher'] != null) {
+          raw['teacherClearedByUser'] = true;
+        } else if (data['teacher'] != '') {
+          raw.remove('teacherClearedByUser');
+        }
+        data['raw'] = raw;
+      }
       if (meetings.isEmpty && data['pendingReason'] == '') {
         data['pendingReason'] = '安排待定';
       }
@@ -1393,6 +1683,7 @@ class _CourseEditorState extends State<_CourseEditor> {
   }
 
   Future<void> _chooseWeeks(int index) async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final current = _meetings[index]['weeks']!.text;
     final selected = current
         .split(RegExp('[,， ]+'))
@@ -1516,11 +1807,12 @@ class _CourseEditorState extends State<_CourseEditor> {
       ),
     );
     if (result != null && mounted) {
-      setState(() => _meetings[index]['weeks']!.text = result);
+      _update(() => _meetings[index]['weeks']!.text = result);
     }
   }
 
   Future<void> _chooseClock(int index, String key) async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final field = _meetings[index][key]!;
     final minute = _minute(field.text);
     final result = await showTimePicker(
@@ -1537,7 +1829,7 @@ class _CourseEditorState extends State<_CourseEditor> {
     );
     // Opening or canceling the picker never fills an unknown time.
     if (result != null && mounted) {
-      setState(() => field.text = _clock(result.hour * 60 + result.minute));
+      _update(() => field.text = _clock(result.hour * 60 + result.minute));
     }
   }
 
@@ -1559,7 +1851,7 @@ class _CourseEditorState extends State<_CourseEditor> {
                 ),
               ),
           ],
-          onChanged: (v) => setState(
+          onChanged: (v) => _update(
             () => fields[key]!.text = v == null || v == 0 ? '' : '$v',
           ),
         ),
@@ -1580,6 +1872,7 @@ class _CourseEditorState extends State<_CourseEditor> {
       padding: const EdgeInsets.only(top: 12),
       child: TextField(
         controller: fields[key],
+        onChanged: _textChanged,
         readOnly: isTime || key == 'weeks',
         onTap: isTime
             ? () => _chooseClock(index, key)
@@ -1594,7 +1887,7 @@ class _CourseEditorState extends State<_CourseEditor> {
               ? IconButton(
                   tooltip: '清除本组时间',
                   icon: const Icon(Icons.clear),
-                  onPressed: () => setState(() {
+                  onPressed: () => _update(() {
                     fields['startMinute']!.clear();
                     fields['endMinute']!.clear();
                   }),
@@ -1608,28 +1901,37 @@ class _CourseEditorState extends State<_CourseEditor> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => ScheduleDraftGuard(
+    changed: _changed,
+    saving: false,
+    child: _editor(context),
+  );
+
+  Widget _editor(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text('编辑课程'),
       actions: [ImportSourceImagesButton(imagePaths: widget.imagePaths)],
     ),
     body: SafeArea(
-      child: ListView(
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: const EdgeInsets.all(20),
+      child: ScheduleForm(
+        action: '完成核对',
+        onSubmit: _done,
+        error: _error,
         children: [
-          for (final e in const {
+          for (final e in {
             'name': '课程名称',
             'courseCode': '课程编码',
             'section': '教学班',
             'teacher': '教师',
-            'pendingReason': '待定原因',
+            if (_displayOrder.isEmpty ||
+                _fields['pendingReason']!.text.isNotEmpty)
+              'pendingReason': '待定原因',
           }.entries)
             Padding(
               padding: const EdgeInsets.only(bottom: 16),
               child: TextField(
                 controller: _fields[e.key],
-                onChanged: e.key == 'name' ? (_) => setState(() {}) : null,
+                onChanged: _textChanged,
                 decoration: InputDecoration(
                   labelText: e.value,
                   errorText:
@@ -1649,12 +1951,23 @@ class _CourseEditorState extends State<_CourseEditor> {
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   children: [
-                    Text(
-                      '安排 ${position + 1}',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '安排 ${position + 1}',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: '移除安排 ${position + 1}',
+                          icon: const Icon(Icons.delete_outline_rounded),
+                          onPressed: () => _removeMeeting(i, position),
+                        ),
+                      ],
                     ),
                     for (final e in const {
                       'weekday': '星期（1–7）',
@@ -1670,7 +1983,7 @@ class _CourseEditorState extends State<_CourseEditor> {
               ),
             ),
           TextButton(
-            onPressed: () => setState(() {
+            onPressed: () => _update(() {
               _displayOrder.add(_meetings.length);
               _meetings.add({
                 for (final k in [
@@ -1686,8 +1999,6 @@ class _CourseEditorState extends State<_CourseEditor> {
             }),
             child: const Text('添加安排'),
           ),
-          if (_error != null) Text(_error!),
-          FilledButton(onPressed: _done, child: const Text('完成核对')),
         ],
       ),
     ),

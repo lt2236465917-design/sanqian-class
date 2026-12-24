@@ -8,7 +8,7 @@ import '../models/widget_course.dart';
 import '../exporters/unified_exporter.dart';
 import '../communication/native_data_bridge.dart';
 import '../../../Models/CourseModel.dart';
-import '../../../Models/CourseTableModel.dart' as CourseTableDb;
+import '../../../Models/CourseTableModel.dart' as course_table_db;
 import '../../../Models/ScheduleModel.dart';
 import '../../../Utils/ColorUtil.dart';
 import '../../../Utils/ClassTimeUtil.dart';
@@ -35,7 +35,7 @@ class UnifiedDataService {
   /// 注意：这是示例实现，需要根据实际数据源（数据库、状态管理等）进行调整
   Future<WidgetScheduleData> getWidgetData() async {
     final tableId = _preferences.getInt('tableId') ?? 0;
-    final periods = await CourseTableDb.CourseTableProvider().getClassTimeList(tableId);
+    final periods = await course_table_db.CourseTableProvider().getClassTimeList(tableId);
     if (!ClassTimeUtil.hasClockTimes(periods)) {
       // The existing native widgets require clock times. Do not substitute
       // NJU's timetable for a screenshot containing only named periods.
@@ -89,20 +89,8 @@ class UnifiedDataService {
   /// 更新 Widget 数据
   Future<bool> updateWidgetData() async {
     try {
-      print('[UnifiedDataService] 开始更新 Widget 数据...');
-      final data = await getWidgetData();
-      print('[UnifiedDataService] Widget 数据构建成功: ${data.todayCourses.length} 门今日课程, ${data.tomorrowCourses.length} 门明日课程');
-
-      final result = await _bridge.sendWidgetData(data);
-      if (result) {
-        print('[UnifiedDataService] ✅ Widget 数据发送成功');
-      } else {
-        print('[UnifiedDataService] ❌ Widget 数据发送失败');
-      }
-      return result;
-    } catch (e, stackTrace) {
-      print('[UnifiedDataService] ❌ 更新 Widget 数据时发生异常: $e');
-      print('[UnifiedDataService] StackTrace: $stackTrace');
+      return await _bridge.sendWidgetData(await getWidgetData());
+    } catch (_) {
       return false;
     }
   }
@@ -127,67 +115,38 @@ class UnifiedDataService {
     try {
       // 1. 获取当前课程表ID
       var currentTableId = _preferences.getInt('tableId') ?? 0;
-      print('[UnifiedDataService] 📊 SharedPreferences中的课程表ID: $currentTableId');
 
       // 2. 获取当前周次（使用现有逻辑）
       final currentWeek = _preferences.getInt('weekIndex') ?? 1;
 
       // 3. 获取课表名称和时间模板（从数据库读取）
-      final courseTableProvider = CourseTableDb.CourseTableProvider();
+      final courseTableProvider = course_table_db.CourseTableProvider();
       var courseTable = await courseTableProvider.getCourseTable(currentTableId);
 
       // 如果当前tableId无效（为0或不存在），尝试获取第一个课表
       if (courseTable == null) {
-        print('[UnifiedDataService] ⚠️ 课表ID $currentTableId 无效，尝试获取第一个课表');
         final allTables = await courseTableProvider.getAllCourseTable();
         if (allTables.isNotEmpty) {
-          currentTableId = allTables[0][CourseTableDb.columnId] as int;
+          currentTableId = allTables[0][course_table_db.columnId] as int;
           courseTable = await courseTableProvider.getCourseTable(currentTableId);
-          print('[UnifiedDataService] 📊 使用第一个课表，ID: $currentTableId');
         } else {
-          print('[UnifiedDataService] ❌ 数据库中没有任何课表');
           return _createEmptyData();
         }
       }
 
       final scheduleName = courseTable?.name ?? '我的课表';
-      print('[UnifiedDataService] 📊 课表名称: $scheduleName');
 
       // 从数据库读取时间模板（不再依赖 school_id）
       final timeTemplate = await _getTimeTemplateFromDatabase(currentTableId, scheduleName);
-      print('[UnifiedDataService] 📊 学校信息: ${timeTemplate.schoolName} (${timeTemplate.schoolId}), ${timeTemplate.periods.length} 个时间段');
       
       // 4. 获取所有课程数据
       final courseProvider = CourseProvider();
       final allCoursesMaps = await courseProvider.getAllCourses(currentTableId);
       final allCourses = allCoursesMaps.map((map) => Course.fromMap(map)).toList();
 
-      print('[UnifiedDataService] 📊 数据库中总课程数: ${allCourses.length}');
-      print('[UnifiedDataService] 📊 当前周次: $currentWeek');
-
       // 5. 使用现有逻辑分类课程
       final scheduleModel = ScheduleModel(allCourses, currentWeek);
       scheduleModel.init();
-
-      print('[UnifiedDataService] 📊 activeCourses 数量: ${scheduleModel.activeCourses.length}');
-      for (var course in scheduleModel.activeCourses) {
-        print('[UnifiedDataService]    - ${course.name} (周${course.weekTime}, 节${course.startTime})');
-      }
-
-      print('[UnifiedDataService] 📊 multiCourses 数量: ${scheduleModel.multiCourses.length}');
-      for (var courseList in scheduleModel.multiCourses) {
-        print('[UnifiedDataService]    - 冲突组: ${courseList.map((c) => '${c.name}(周${c.weekTime})').join(', ')}');
-      }
-
-      print('[UnifiedDataService] 📊 freeCourses 数量: ${scheduleModel.freeCourses.length}');
-      for (var course in scheduleModel.freeCourses) {
-        print('[UnifiedDataService]    - ${course.name} (周${course.weekTime}, 节${course.startTime})');
-      }
-
-      print('[UnifiedDataService] 📊 hideCourses 数量: ${scheduleModel.hideCourses.length}');
-      for (var course in scheduleModel.hideCourses) {
-        print('[UnifiedDataService]    - ${course.name} (周${course.weekTime}, 节${course.startTime}, weeks=${course.weeks})');
-      }
 
       // 6. 复用课表前端的渲染逻辑：activeCourses + multiCourses[0]
       // 注意：课表前端虽然也渲染 hideCourses（灰色显示），但那是非本周课程
@@ -197,13 +156,9 @@ class UnifiedDataService {
         ...scheduleModel.multiCourses.map((list) => list[0]),
       ];
 
-      print('[UnifiedDataService] 📊 Widget 使用的本周课程总数: ${activeCoursesForWidget.length}');
-
       // 7. 计算今日课程（从本周课程中筛选）
       final currentWeekDay = DateTime.now().weekday;
-      print('[UnifiedDataService] 📊 当前星期: $currentWeekDay');
       final todayCourses = _filterCoursesForDay(activeCoursesForWidget, currentWeekDay);
-      print('[UnifiedDataService] 📊 今日课程数: ${todayCourses.length}');
 
       // 8. 计算明日课程
       final tomorrowWeekDay = currentWeekDay == 7 ? 1 : currentWeekDay + 1;
@@ -242,9 +197,7 @@ class UnifiedDataService {
         approachingMinutes: approachingMinutes,
         tomorrowPreviewHour: tomorrowPreviewHour,
       );
-    } catch (e, stackTrace) {
-      print('Error building widget data: $e');
-      print('StackTrace: $stackTrace');
+    } catch (_) {
       return _createEmptyData();
     }
   }
@@ -328,8 +281,6 @@ class UnifiedDataService {
     final timeCount = course.timeCount ?? 0;
     final periodCount = timeCount + 1;
 
-    print('[UnifiedDataService] 转换课程: ${course.name} - startTime=${course.startTime}, timeCount=$timeCount -> periodCount=$periodCount');
-
     return WidgetCourse(
       id: courseId,
       name: course.name ?? '未知课程',
@@ -394,10 +345,8 @@ class UnifiedDataService {
   Future<SchoolTimeTemplate> _getTimeTemplateFromDatabase(int tableId, String scheduleName) async {
     try {
       // 从数据库读取 classTimeList
-      final courseTableProvider = CourseTableDb.CourseTableProvider();
+      final courseTableProvider = course_table_db.CourseTableProvider();
       final classTimeList = await courseTableProvider.getClassTimeList(tableId);
-
-      print('[UnifiedDataService] 📊 从数据库读取 classTimeList: ${classTimeList.length} 个时间段');
 
       // 根据课表名称或时间段数量推断学校
       final schoolInfo = _inferSchoolInfo(scheduleName, classTimeList);
@@ -418,7 +367,6 @@ class UnifiedDataService {
         periods: periods,
       );
     } catch (e) {
-      print('[UnifiedDataService] ⚠️ 读取时间模板失败，使用默认模板: $e');
       // Fallback 到南京大学默认模板
       return SchoolTimeTemplate.nanjingUniversity;
     }

@@ -49,7 +49,9 @@ public final class ScheduleCredentialsStore {
         let username = username.trimmingCharacters(in: .whitespacesAndNewlines)
         let secret: String
         if keepExistingPassword {
-            guard let existing = try schoolCredentials() else { throw ScheduleCredentialsStoreError.invalidValue }
+            guard let existing = try schoolCredentials(), existing.account == username else {
+                throw ScheduleCredentialsStoreError.invalidValue
+            }
             secret = existing.password
         } else {
             secret = password

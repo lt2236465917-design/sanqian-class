@@ -150,6 +150,7 @@ class _ReminderSettingsViewState extends State<ReminderSettingsView>
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('撤销日历提醒'),
+        scrollable: true,
         content: const Text('将关闭全部提前提醒，并删除三千上课已经写入系统日历的上课提醒。你自己添加的其他日程会保留。'),
         actions: [
           TextButton(
@@ -232,7 +233,7 @@ class _ReminderSettingsViewState extends State<ReminderSettingsView>
         throw StateError('reminder_save_failed');
       }
       saved = true;
-      _enabled[lead] = value;
+      if (mounted) setState(() => _enabled[lead] = value);
       final result = await ScheduleDerivedDataService.sync(
         await loadPersonalSchedule(),
       );
@@ -268,7 +269,9 @@ class _ReminderSettingsViewState extends State<ReminderSettingsView>
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('上课提醒')),
+    appBar: AppBar(
+      title: scheduleTaskTitle('上课提醒', busy: _busy, pending: '正在同步提醒…'),
+    ),
     body: SafeArea(
       child: ListView(
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,

@@ -10,6 +10,7 @@ const String kNcsQrAlgGzip = 'gz';
 const String kNcsQrType = 'ncs_qr_schedule';
 const int kNcsQrPayloadMaxChars = 20000;
 const int kNcsQrMaxDecompressedBytes = 256 * 1024;
+const int kNcsQrMaxParts = 128;
 
 enum QrFrameKind { single, multi }
 
@@ -21,10 +22,10 @@ class ParsedQrFrame {
   final String? groupId;
 
   const ParsedQrFrame.single(this.payload)
-      : kind = QrFrameKind.single,
-        index = null,
-        total = null,
-        groupId = null;
+    : kind = QrFrameKind.single,
+      index = null,
+      total = null,
+      groupId = null;
 
   const ParsedQrFrame.multi({
     required this.index,
@@ -81,7 +82,8 @@ class QrPayloadCodec {
   }
 
   static EncodedPayloadBundle encodePayloadWithStats(
-      Map<String, dynamic> payload) {
+    Map<String, dynamic> payload,
+  ) {
     final rawBytes = utf8.encode(jsonEncode(payload));
     final compressed = GZipEncoder().encode(rawBytes);
     if (compressed == null) {
@@ -142,6 +144,7 @@ class QrPayloadCodec {
   }
 
   static ParsedQrFrame? parseFrame(String raw) {
+    if (raw.length > kNcsQrPayloadMaxChars + 256) return null;
     Uri uri;
     try {
       uri = Uri.parse(raw);
@@ -159,6 +162,9 @@ class QrPayloadCodec {
     }
 
     if (segments[1] == 's' && segments.length == 3) {
+      if (segments[2].isEmpty || segments[2].length > kNcsQrPayloadMaxChars) {
+        return null;
+      }
       return ParsedQrFrame.single(segments[2]);
     }
 
@@ -169,7 +175,13 @@ class QrPayloadCodec {
       final payloadPart = segments[5];
       if (idx == null ||
           total == null ||
+          total < 1 ||
+          total > kNcsQrMaxParts ||
+          idx < 1 ||
+          idx > total ||
           groupId.isEmpty ||
+          groupId.length > 128 ||
+          payloadPart.length > kNcsQrPayloadMaxChars ||
           payloadPart.isEmpty) {
         return null;
       }
@@ -189,9 +201,15 @@ class QrPayloadCodec {
     int maxPartLength = defaultPartMaxLength,
     String? groupId,
   }) {
+    if (maxPartLength < 1 ||
+        encodedPayload.isEmpty ||
+        encodedPayload.length > kNcsQrPayloadMaxChars ||
+        encodedPayload.length > maxPartLength * kNcsQrMaxParts) {
+      throw const FormatException('invalid_frame_size');
+    }
     if (encodedPayload.length <= maxPartLength) {
       return <String>[
-        '$kNcsQrScheme://$kNcsQrHost/$kNcsQrVersion/s/$encodedPayload'
+        '$kNcsQrScheme://$kNcsQrHost/$kNcsQrVersion/s/$encodedPayload',
       ];
     }
 
@@ -211,17 +229,16 @@ class QrPayloadCodec {
     });
   }
 
-  static String? mergeEncodedPayloadParts(
-    Map<int, String> parts,
-    int total,
-  ) {
-    if (parts.length != total) {
+  static String? mergeEncodedPayloadParts(Map<int, String> parts, int total) {
+    if (total < 1 || total > kNcsQrMaxParts || parts.length != total) {
       return null;
     }
     final buffer = StringBuffer();
     for (int i = 1; i <= total; i++) {
       final part = parts[i];
-      if (part == null) {
+      if (part == null ||
+          part.isEmpty ||
+          buffer.length + part.length > kNcsQrPayloadMaxChars) {
         return null;
       }
       buffer.write(part);
@@ -262,21 +279,26 @@ class QrPayloadCodec {
     final table = payload['table'];
     final courses = payload['courses'];
     final meta = payload['meta'];
-    if (table is! Map || courses is! List || meta is! Map) {
+    if (table is! Map ||
+        courses is! List ||
+        meta is! Map ||
+        courses.any((row) => row is! Map)) {
       throw const FormatException('invalid_payload_fields');
     }
-    if ((table['name'] ?? '').toString().isEmpty) {
+    if (table['name'] is! String || (table['name'] as String).trim().isEmpty) {
       throw const FormatException('missing_table_name');
     }
-    final expected = crc32HexOfString(jsonEncode(<String, dynamic>{
-      'table': <String, dynamic>{
-        'name': (table['name'] ?? '').toString(),
-        'data': (table['data'] ?? '').toString(),
-      },
-      'courses': List<Map<String, dynamic>>.from(
-        courses.map((e) => Map<String, dynamic>.from(e as Map)),
-      ),
-    }));
+    final expected = crc32HexOfString(
+      jsonEncode(<String, dynamic>{
+        'table': <String, dynamic>{
+          'name': (table['name'] ?? '').toString(),
+          'data': (table['data'] ?? '').toString(),
+        },
+        'courses': List<Map<String, dynamic>>.from(
+          courses.map((e) => Map<String, dynamic>.from(e as Map)),
+        ),
+      }),
+    );
     if ((meta['checksum'] ?? '').toString() != expected) {
       throw const FormatException('checksum_mismatch');
     }

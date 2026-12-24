@@ -9,7 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:zxing2/qrcode.dart';
 
-import '../../Components/Toast.dart';
+import '../../Components/ScheduleDesign.dart';
 import '../../Components/ScheduleFeedbackNotice.dart';
 import 'qr_payload_codec.dart';
 import '../../Utils/ScheduleCalendarExporter.dart';
@@ -26,9 +26,11 @@ class _QRScanViewState extends State<QRScanView> with WidgetsBindingObserver {
 
   final Map<String, _MultiGroupBuffer> _groups = <String, _MultiGroupBuffer>{};
   bool _isCompleting = false;
+  bool _reading = false;
+  _MultiGroupBuffer? _progress;
   bool _scanning = false;
   String? _scanError;
-  VoidCallback? _retryScan;
+  Future<void> Function()? _retryScan;
 
   bool _returningFromSettings = false;
   Future<void> _cameraLifecycle = Future<void>.value();
@@ -36,14 +38,12 @@ class _QRScanViewState extends State<QRScanView> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      WidgetsBinding.instance.addObserver(this);
-    }
+    WidgetsBinding.instance.addObserver(this);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!_scanning || defaultTargetPlatform != TargetPlatform.android) return;
+    if (!_scanning) return;
     if (state != AppLifecycleState.resumed &&
         state != AppLifecycleState.inactive) {
       return;
@@ -77,169 +77,208 @@ class _QRScanViewState extends State<QRScanView> with WidgetsBindingObserver {
   void _retry() {
     final action = _retryScan;
     setState(() => _scanError = null);
-    action?.call();
+    if (action != null) _read(action);
   }
 
   @override
   void dispose() {
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      WidgetsBinding.instance.removeObserver(this);
-    }
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(S.of(context).import_from_qrcode_title)),
-      body: Column(
-        children: <Widget>[
-          Expanded(
-            child: Stack(
-              children: [
-                if (!_scanning)
-                  Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.qr_code_scanner, size: 72),
-                        const SizedBox(height: 20),
-                        FilledButton.icon(
-                          onPressed: () => setState(() {
-                            _scanning = true;
-                            _scanError = null;
-                            _retryScan = null;
-                          }),
-                          icon: const Icon(Icons.camera_alt_outlined),
-                          label: const Text('开启相机扫码'),
-                        ),
-                        const Padding(
-                          padding: EdgeInsets.all(16),
-                          child: Text('也可用下方按钮导入二维码图片或分享串。'),
-                        ),
-                      ],
-                    ),
-                  ),
-                if (_scanning)
-                  MobileScanner(
-                    controller: _controller,
-                    errorBuilder: (context, error) => Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.no_photography_outlined, size: 40),
-                            const SizedBox(height: 12),
-                            const Text(
-                              '相机暂不可用。你仍可从相册选择二维码，或从剪贴板导入分享串。',
-                              textAlign: TextAlign.center,
-                            ),
-                            TextButton(
-                              onPressed: () async {
-                                try {
-                                  _returningFromSettings = true;
-                                  final opened = await ScheduleCalendarExporter
-                                      .settingsChannel
-                                      .invokeMethod<bool>('openAppSettings');
-                                  if (opened != true) {
-                                    _returningFromSettings = false;
-                                    if (mounted) {
-                                      _showError('请在系统设置中允许相机访问。');
-                                    }
-                                  }
-                                } catch (_) {
-                                  _returningFromSettings = false;
-                                  if (mounted) {
-                                    _showError('请在系统设置中允许相机访问。');
-                                  }
-                                }
-                              },
-                              child: const Text('打开系统设置'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    onDetect: (BarcodeCapture capture) {
-                      if (_scanError != null) return;
-                      _retryScan = null;
-                      final List<Barcode> barcodes = capture.barcodes;
-                      for (final barcode in barcodes) {
-                        final raw = barcode.rawValue;
-                        if (raw == null || raw.isEmpty) {
-                          continue;
-                        }
-                        _handleRaw(raw);
-                        if (_scanError != null || _isCompleting) break;
-                      }
-                    },
-                  ),
-                if (_scanning)
-                  IgnorePointer(
-                    child: Center(
-                      child: Container(
-                        width: 300,
-                        height: 300,
-                        decoration: BoxDecoration(
-                          border: Border.all(
-                            color:
-                                Theme.of(context).brightness == Brightness.light
-                                ? Theme.of(context).primaryColor
-                                : Colors.white,
-                            width: 4,
-                          ),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
+  Future<void> _read(Future<void> Function() action) async {
+    if (_reading || _isCompleting) return;
+    setState(() {
+      _reading = true;
+      _scanError = null;
+      _retryScan = action;
+    });
+    try {
+      await action();
+    } finally {
+      if (mounted && !_isCompleting) setState(() => _reading = false);
+    }
+  }
+
+  Future<void> _openSettings() async {
+    try {
+      _returningFromSettings = true;
+      final opened = await ScheduleCalendarExporter.settingsChannel
+          .invokeMethod<bool>('openAppSettings');
+      if (opened == true) return;
+    } catch (_) {
+      // Keep the gallery and clipboard options available.
+    }
+    _returningFromSettings = false;
+    _showError('请在系统设置中允许相机访问。');
+  }
+
+  Widget _camera() => MobileScanner(
+    controller: _controller,
+    errorBuilder: (context, error) => Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.no_photography_outlined, size: 40),
+            const SizedBox(height: 12),
+            const Text(
+              '相机暂不可用。你仍可从相册选择二维码，或从剪贴板导入分享串。',
+              textAlign: TextAlign.center,
             ),
+            TextButton(onPressed: _openSettings, child: const Text('打开系统设置')),
+          ],
+        ),
+      ),
+    ),
+    onDetect: (capture) {
+      if (_scanError != null || _reading || _isCompleting) return;
+      _retryScan = null;
+      for (final barcode in capture.barcodes) {
+        final raw = barcode.rawValue;
+        if (raw == null || raw.isEmpty) continue;
+        _handleRaw(raw);
+        if (_scanError != null || _isCompleting) break;
+      }
+    },
+  );
+
+  Widget _status() {
+    final progress = _progress;
+    if (_reading) return const LinearProgressIndicator();
+    if (_scanError != null) {
+      return ScheduleInlineFeedback(
+        message: _scanError!,
+        actionLabel: _retryScan == null ? '继续扫码' : '重试',
+        onAction: _retry,
+      );
+    }
+    if (progress == null) return const SizedBox.shrink();
+    final missing = [
+      for (var i = 1; i <= progress.total; i++)
+        if (!progress.parts.containsKey(i)) i,
+    ];
+    return Semantics(
+      liveRegion: true,
+      child: Column(
+        children: [
+          LinearProgressIndicator(
+            value: progress.parts.length / progress.total,
           ),
-          if (_scanError != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-              child: ScheduleInlineFeedback(
-                message: _scanError!,
-                actionLabel: _retryScan == null ? '继续扫码' : '重试',
-                onAction: _retry,
-              ),
-            ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: _pickFromGallery,
-                      child: Text(S.of(context).qr_scan_from_gallery_button),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: _importFromClipboard,
-                      child: Text(S.of(context).qr_scan_from_clipboard_button),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          const SizedBox(height: 8),
+          Text(
+            '已收到 ${progress.parts.length}/${progress.total} 张，'
+            '请继续扫描第 ${missing.take(5).join('、')}${missing.length > 5 ? ' 等' : ''} 张。',
+          ),
+          TextButton(
+            onPressed: () => setState(() {
+              _groups.clear();
+              _progress = null;
+            }),
+            child: const Text('重新收集'),
           ),
         ],
       ),
     );
   }
 
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(S.of(context).import_from_qrcode_title)),
+    body: SafeArea(
+      child: _scanning
+          ? Column(
+              children: [
+                Expanded(child: _camera()),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(context).height * .42,
+                  ),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      children: [
+                        _status(),
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 12,
+                          children: [
+                            TextButton.icon(
+                              onPressed: _reading
+                                  ? null
+                                  : () => _read(_pickFromGallery),
+                              icon: const Icon(Icons.photo_library_outlined),
+                              label: const Text('选择图片'),
+                            ),
+                            TextButton.icon(
+                              onPressed: _reading
+                                  ? null
+                                  : () => _read(_importFromClipboard),
+                              icon: const Icon(Icons.content_paste_rounded),
+                              label: const Text('粘贴分享串'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            )
+          : ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                const ScheduleIntro(
+                  icon: Icons.qr_code_rounded,
+                  eyebrow: '同学分享的课表',
+                  title: '选择接收方式',
+                  description: '导入前可以预览课程。确认后会新增一份课表，保留原有内容。',
+                ),
+                const SizedBox(height: 18),
+                _status(),
+                Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    children: [
+                      ScheduleActionTile(
+                        icon: Icons.qr_code_scanner_rounded,
+                        title: '开启相机扫码',
+                        subtitle: '对准分享码，多张二维码请连续扫描',
+                        onTap: _reading
+                            ? null
+                            : () => setState(() {
+                                _scanning = true;
+                                _scanError = null;
+                                _retryScan = null;
+                              }),
+                      ),
+                      const Divider(height: 1, indent: 18, endIndent: 18),
+                      ScheduleActionTile(
+                        icon: Icons.photo_library_outlined,
+                        title: '从相册选择二维码',
+                        subtitle: '使用已保存到本机的分享码图片',
+                        onTap: _reading ? null : () => _read(_pickFromGallery),
+                      ),
+                      const Divider(height: 1, indent: 18, endIndent: 18),
+                      ScheduleActionTile(
+                        icon: Icons.content_paste_rounded,
+                        title: '粘贴分享串',
+                        subtitle: '点击后读取剪贴板中的完整分享串',
+                        onTap: _reading
+                            ? null
+                            : () => _read(_importFromClipboard),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+    ),
+  );
+
   Future<void> _importFromClipboard() async {
-    setState(() {
-      _scanError = null;
-      _retryScan = _importFromClipboard;
-    });
     ClipboardData? data;
     try {
       data = await Clipboard.getData('text/plain');
@@ -254,46 +293,29 @@ class _QRScanViewState extends State<QRScanView> with WidgetsBindingObserver {
       return;
     }
 
+    if (text.length > kNcsQrPayloadMaxChars + kNcsQrMaxParts * 256) {
+      _showError('分享串过长，请只复制三千上课生成的完整分享串。');
+      return;
+    }
     final lines = text
         .split(RegExp(r'[\r\n]+'))
         .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toList();
-    try {
-      if (lines.length <= 1) {
-        await _handleRaw(text);
-      } else {
-        String? progress;
-        for (final line in lines) {
-          await _handleRaw(line, onProgress: (message) => progress = message);
-          if (_isCompleting || !mounted || _scanError != null) {
-            break;
-          }
-        }
-        // Process the whole pasted batch before showing an incomplete result.
-        if (mounted &&
-            !_isCompleting &&
-            _scanError == null &&
-            ModalRoute.of(context)?.isCurrent == true &&
-            progress != null) {
-          Toast.showToast(progress!, context);
-        }
-      }
-    } catch (_) {
-      if (!mounted) return;
-      _showError(S.of(context).qrcode_url_error_toast);
+        .where((e) => e.isNotEmpty);
+    for (final line in lines) {
+      await _handleRaw(line);
+      if (_isCompleting || !mounted || _scanError != null) break;
     }
   }
 
   Future<void> _pickFromGallery() async {
-    setState(() {
-      _scanError = null;
-      _retryScan = _pickFromGallery;
-    });
     final picker = ImagePicker();
     XFile? file;
     try {
-      file = await picker.pickImage(source: ImageSource.gallery);
+      file = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 2048,
+        maxHeight: 2048,
+      );
     } catch (_) {
       if (mounted) _showError('无法打开相册，请检查照片权限。');
       return;
@@ -306,30 +328,10 @@ class _QRScanViewState extends State<QRScanView> with WidgetsBindingObserver {
     try {
       final bytes = await file.readAsBytes();
       if (!mounted) return;
-      final decoded = img.decodeImage(bytes);
-      if (decoded == null) {
-        _showError(S.of(context).qrcode_url_error_toast);
-        return;
-      }
-
-      final pixels = Int32List(decoded.width * decoded.height);
-      int i = 0;
-      for (int y = 0; y < decoded.height; y++) {
-        for (int x = 0; x < decoded.width; x++) {
-          final p = decoded.getPixel(x, y);
-          final r = p.r.toInt();
-          final g = p.g.toInt();
-          final b = p.b.toInt();
-          pixels[i++] = (0xFF << 24) | (r << 16) | (g << 8) | b;
-        }
-      }
-
-      final source = RGBLuminanceSource(decoded.width, decoded.height, pixels);
-      final bitmap = BinaryBitmap(HybridBinarizer(source));
-      final result = QRCodeReader().decode(bitmap);
-      final text = result.text;
-      if (text.isEmpty) {
-        _showError(S.of(context).qrcode_url_error_toast);
+      final text = await compute(_decodePhoto, bytes);
+      if (!mounted) return;
+      if (text == null || text.isEmpty) {
+        _showError('没有找到清晰的分享码，请换一张完整的二维码图片。');
         return;
       }
       await _handleRaw(text);
@@ -338,18 +340,10 @@ class _QRScanViewState extends State<QRScanView> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _handleRaw(
-    String raw, {
-    ValueChanged<String>? onProgress,
-  }) async {
+  Future<void> _handleRaw(String raw) async {
     if (_isCompleting ||
         !mounted ||
         ModalRoute.of(context)?.isCurrent != true) {
-      return;
-    }
-
-    if (!QrPayloadCodec.isNcsQrPayload(raw)) {
-      _showError(S.of(context).qrcode_url_error_toast);
       return;
     }
 
@@ -365,35 +359,43 @@ class _QRScanViewState extends State<QRScanView> with WidgetsBindingObserver {
       return;
     }
 
+    _cleanupExpiredGroups();
     final groupId = parsed.groupId!;
+    if (_groups.length >= 4 && !_groups.containsKey(groupId)) {
+      _groups.remove(_groups.keys.first);
+    }
     final buffer = _groups.putIfAbsent(
       groupId,
       () => _MultiGroupBuffer(total: parsed.total!),
     );
-    buffer.touch();
-    // Announce each new QR part once, even if the camera keeps seeing it.
-    if (onProgress == null && buffer.parts[parsed.index!] == parsed.payload) {
+    final previous = buffer.parts[parsed.index!];
+    if (buffer.total != parsed.total ||
+        (previous != null && previous != parsed.payload)) {
+      _groups.remove(groupId);
+      _progress = null;
+      _showError('二维码来自不同的分享，请重新扫描同一份课表。');
       return;
     }
+    buffer.touch();
+    if (previous == parsed.payload && identical(buffer, _progress)) return;
     buffer.parts[parsed.index!] = parsed.payload;
-    _cleanupExpiredGroups();
-
+    if (buffer.parts.values.fold<int>(0, (size, part) => size + part.length) >
+        kNcsQrPayloadMaxChars) {
+      _groups.remove(groupId);
+      _progress = null;
+      _showError('分享内容过长，请让对方精简后重新生成。');
+      return;
+    }
     final merged = QrPayloadCodec.mergeEncodedPayloadParts(
       buffer.parts,
       buffer.total,
     );
     if (merged == null) {
-      final message = S
-          .of(context)
-          .qr_scan_parts_received_toast(buffer.parts.length, buffer.total);
-      if (onProgress != null) {
-        onProgress(message);
-      } else {
-        Toast.showToast(message, context);
-      }
+      setState(() => _progress = buffer);
       return;
     }
-
+    _groups.remove(groupId);
+    _progress = null;
     await _decodeAndFinish(merged);
   }
 
@@ -440,7 +442,7 @@ class _QRScanViewState extends State<QRScanView> with WidgetsBindingObserver {
         return S.of(context).qr_error_payload_corrupted;
       }
     }
-    return S.of(context).qrcode_read_error_toast;
+    return '无法读取分享内容，请确认分享码完整或让对方重新导出。';
   }
 }
 
@@ -454,4 +456,26 @@ class _MultiGroupBuffer {
   void touch() {
     updatedAt = DateTime.now();
   }
+}
+
+// Decoding an image and converting every pixel can take several frames.
+String? _decodePhoto(Uint8List bytes) {
+  final decoded = img.decodeImage(bytes);
+  if (decoded == null) return null;
+  final pixels = Int32List(decoded.width * decoded.height);
+  int i = 0;
+  for (int y = 0; y < decoded.height; y++) {
+    for (int x = 0; x < decoded.width; x++) {
+      final p = decoded.getPixel(x, y);
+      final r = p.r.toInt();
+      final g = p.g.toInt();
+      final b = p.b.toInt();
+      pixels[i++] = (0xFF << 24) | (r << 16) | (g << 8) | b;
+    }
+  }
+
+  final source = RGBLuminanceSource(decoded.width, decoded.height, pixels);
+  final bitmap = BinaryBitmap(HybridBinarizer(source));
+  final result = QRCodeReader().decode(bitmap);
+  return result.text;
 }

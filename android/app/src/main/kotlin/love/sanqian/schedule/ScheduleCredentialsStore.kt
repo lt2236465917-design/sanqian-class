@@ -50,7 +50,10 @@ class ScheduleCredentialsStore private constructor(context: Context) {
         synchronized(lock) {
             val username = account.trim()
             val existing = if (keepExistingPassword) schoolCredentials() else null
-            val secret = if (keepExistingPassword) existing?.second ?: throw ScheduleCredentialsStoreError.InvalidValue else password
+            val secret = if (keepExistingPassword) {
+                existing?.takeIf { it.first == username }?.second
+                    ?: throw ScheduleCredentialsStoreError.InvalidValue
+            } else password
             if (username.isEmpty() || secret.isEmpty() || (!keepExistingPassword && secret == SecretMask.PLACEHOLDER)) {
                 throw ScheduleCredentialsStoreError.InvalidValue
             }

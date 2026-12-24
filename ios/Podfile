@@ -39,6 +39,9 @@ post_install do |installer|
     flutter_additional_ios_build_settings(target)
     target.build_configurations.each do |config|
       config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '13.0'
+      # SDK 27 rejects deployment targets below iOS 15. Older toolchains
+      # can still build the existing iOS 13 configuration.
+      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET[sdk=iphone*27.*]'] = '15.0'
       # Disable explicit module builds to fix Xcode 26.0 compatibility issues
       config.build_settings['SWIFT_ENABLE_EXPLICIT_MODULES'] = 'NO'
       config.build_settings['SWIFT_ENABLE_INCREMENTAL_COMPILATION'] = 'NO'

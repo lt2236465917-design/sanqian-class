@@ -4,6 +4,52 @@ import '../../../Resources/Constant.dart';
 import '../../../Resources/Config.dart';
 import '../../../Utils/CourseWeekSelection.dart';
 
+/// Keep every week in place while checking and unchecking exceptions.
+/// A fixed leading icon prevents chip widths changing on selection.
+class ScheduleWeekChips extends StatelessWidget {
+  final Set<int> selected;
+  final int count;
+  final ValueChanged<Set<int>>? onChanged;
+
+  const ScheduleWeekChips({
+    super.key,
+    required this.selected,
+    required this.onChanged,
+    this.count = Config.MAX_WEEKS,
+  });
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 6,
+    runSpacing: 4,
+    children: [
+      for (var week = 1; week <= count; week++)
+        FilterChip(
+          label: Text('第 $week 周'),
+          selected: selected.contains(week),
+          showCheckmark: false,
+          avatar: Icon(
+            selected.contains(week)
+                ? Icons.check_circle_rounded
+                : Icons.circle_outlined,
+            size: 16,
+          ),
+          onSelected: onChanged == null
+              ? null
+              : (checked) {
+                  final next = {...selected};
+                  if (checked) {
+                    next.add(week);
+                  } else {
+                    next.remove(week);
+                  }
+                  onChanged!(next);
+                },
+        ),
+    ],
+  );
+}
+
 class WeekNodeDialog extends StatefulWidget {
   final Map node;
   static const Map map = {
@@ -28,9 +74,21 @@ class _WeekNodeDialogState extends State<WeekNodeDialog> {
   void initState() {
     super.initState();
     final type = _node['weekType'];
-    if (!_modes.any((mode) => mode.$1 == type)) {
+    if (type != Constant.DEFINED_WEEKS &&
+        !_modes.any((mode) => mode.$1 == type)) {
       _node['weekType'] = Constant.FULL_WEEKS;
     }
+  }
+
+  void _changeRange(int start, int end) {
+    if (start == _node['startWeek'] && end == _node['endWeek']) return;
+    setState(() {
+      _node['startWeek'] = start;
+      _node['endWeek'] = end < start ? start : end;
+      if (_node['weekType'] == Constant.DEFINED_WEEKS) {
+        _node['weekType'] = Constant.FULL_WEEKS;
+      }
+    });
   }
 
   @override
@@ -65,10 +123,7 @@ class _WeekNodeDialogState extends State<WeekNodeDialog> {
                       for (var i = 0; i < Config.MAX_WEEKS; i++) '第 ${i + 1} 周',
                     ],
                     initialItem: _node['startWeek'] as int,
-                    onChanged: (value) => setState(() {
-                      _node['startWeek'] = value;
-                      if (_node['endWeek'] < value) _node['endWeek'] = value;
-                    }),
+                    onChanged: (value) => _changeRange(value, _node['endWeek']),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -85,10 +140,10 @@ class _WeekNodeDialogState extends State<WeekNodeDialog> {
                     ],
                     initialItem:
                         (_node['endWeek'] as int) - (_node['startWeek'] as int),
-                    onChanged: (value) => setState(
-                      () => _node['endWeek'] =
-                          (_node['startWeek'] as int) + value,
-                    ),
+                    onChanged: (value) {
+                      final start = _node['startWeek'] as int;
+                      _changeRange(start, start + value);
+                    },
                   ),
                 ),
               ],
@@ -104,10 +159,7 @@ class _WeekNodeDialogState extends State<WeekNodeDialog> {
                       showCheckmark: false,
                       label: SizedBox(
                         width: double.infinity,
-                        child: Text(
-                          _modes[i].$2,
-                          textAlign: TextAlign.center,
-                        ),
+                        child: Text(_modes[i].$2, textAlign: TextAlign.center),
                       ),
                       selected: _node['weekType'] == _modes[i].$1,
                       onSelected: (_) =>
@@ -141,14 +193,12 @@ class _WeekNodeDialogState extends State<WeekNodeDialog> {
               ],
             ),
             const SizedBox(height: 12),
-            SizedBox(
-              height: 44,
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
               child: Semantics(
                 liveRegion: true,
                 child: Text(
                   CourseWeekSelection.summary(_node),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: valid ? null : scheme.error),
                 ),
               ),

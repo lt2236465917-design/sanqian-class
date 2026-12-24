@@ -1,3 +1,4 @@
 #include "Pods/Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"
 #include "Generated.xcconfig"
 #include "PersonalDevice.xcconfig"
+IPHONEOS_DEPLOYMENT_TARGET[sdk=iphone*27.*] = 15.0

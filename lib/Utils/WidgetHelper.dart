@@ -12,6 +12,11 @@ class WidgetHelper {
       MethodChannel('wheretosleepinnju/widget');
 
   static Future<void> refreshWidget(int tableId) async {
+    if (Platform.isAndroid || Platform.isIOS) {
+      await WidgetRefreshHelper.manualRefresh();
+      return;
+    }
+    if (Platform.operatingSystem != 'ohos') return;
     try {
       CourseTableProvider tableProvider = CourseTableProvider();
       List<Map> classTimeList = await tableProvider.getClassTimeList(tableId);
@@ -45,62 +50,14 @@ class WidgetHelper {
 
       List colorPool = await ColorPool.getColorPool();
 
-      if (Platform.isAndroid) {
-        await _updateAndroidWidget(todayCourses, dateStr, classTimeList);
-      } else if (Platform.isIOS) {
-        await _updateIOSWidget(todayCourses, dateStr, classTimeList);
-      } else if (Platform.operatingSystem == 'ohos') {
-        await _updateHarmonyWidget(
-            todayCourses, dateStr, classTimeList, colorPool);
-      } else {
-        print("This platform didn't support Widget");
-      }
-    } catch (e) {
-      print("Flutter: Error refreshing widget: $e");
-    }
-  }
-
-  static Future<void> _updateAndroidWidget(
-      List<Course> courses, String dateStr, List<Map> classTimeList) async {
-    try {
-      print("Flutter[Android]: Updating widget...");
-      // TODO: 实现 Android 逻辑
-      // Android 通常使用 home_widget 插件，或者你自己的 MethodChannel
-      // 比如：
-      // await _androidChannel.invokeMethod('update', ...);
-    } catch (e) {
-      print("Flutter[Android]: Failed to update: $e");
-    }
-  }
-
-  static Future<void> _updateIOSWidget(
-      List<Course> courses, String dateStr, List<Map> classTimeList) async {
-    try {
-      print("Flutter[iOS]: Updating widget via UnifiedDataService...");
-      // 使用新版 WidgetRefreshHelper 进行刷新
-      // 需要导入 'package:sanqian_class/core/widget_data/utils/widget_refresh_helper.dart';
-      // 注意：这里我们使用 manualRefresh，它会清除缓存并强制重新计算
-      // 实际上 WidgetHelper 的调用者已经提供了很多数据，但 UnifiedDataService
-      // 有自己的一套完整获取和处理数据的逻辑，为了保证数据一致性（特别是 App Group 数据），
-      // 我们选择触发 Service 的完整刷新流程，而不是手动传递这里的 courses 参数。
-      bool success = await WidgetRefreshHelper.manualRefresh();
-
-      if (success) {
-        print("Flutter[iOS]: Widget update triggered successfully");
-      } else {
-        print("Flutter[iOS]: Widget update failed or skipped");
-      }
-    } catch (e) {
-      print("Flutter[iOS]: Failed to update: $e");
+      await _updateHarmonyWidget(todayCourses, dateStr, classTimeList, colorPool);
+    } catch (_) {
+      // Widget refresh must not interrupt a timetable change.
     }
   }
 
   static Future<void> _updateHarmonyWidget(List<Course> courses, String dateStr,
       List<Map> classTimeList, List colorPool) async {
-    try {
-      print(
-          "Flutter[Harmony]: Preparing data for ${courses.length} courses...");
-
       final List<Map<String, dynamic>> courseListJson = courses.map((course) {
         String startStr = _convertNodeToTime(course.startTime!, classTimeList);
         String endStr = _convertNodeToTime(
@@ -111,9 +68,6 @@ class WidgetHelper {
 
         // 再进行格式化 (处理 Hex 格式)
         String fixedColor = _fixColorHex(calculatedColor);
-
-        print(
-            "ColorFix: ${course.name} -> DB:${course.color} -> Calc:$calculatedColor -> Final:$fixedColor");
 
         return {
           "name": course.name ?? "未知课程",
@@ -132,10 +86,6 @@ class WidgetHelper {
       };
 
       await _channel.invokeMethod('updateWidget', jsonEncode(widgetData));
-      print("Flutter[Harmony]: Widget update sent! Weekday: $dateStr");
-    } catch (e) {
-      print("Flutter[Harmony]: Failed to send widget data: $e");
-    }
   }
 
   static String _convertNodeToTime(int node, List<Map> classTimeList,
@@ -179,7 +129,6 @@ class WidgetHelper {
 
       return (daysDiff / 7).floor() + 1;
     } catch (e) {
-      print("Flutter: Calc week error: $e");
       return 1;
     }
   }
@@ -191,7 +140,7 @@ class WidgetHelper {
   }
 
   static Future<void> runMockTest() async {
-    print("Flutter: Starting Mock Test...");
+    if (Platform.operatingSystem != 'ohos') return;
 
     List<Map<String, String>> mockTimeList = [
       {"start": "08:00", "end": "08:50"}, // Node 1
@@ -263,18 +212,8 @@ class WidgetHelper {
     ];
 
     // 3. 直接调用发送逻辑
-    print("Flutter: Sending ${mockCourses.length} mock courses to Native...");
-    String dateStr = _getWeekdayStr(todayWeekday) + " (测试)";
-
-    if (Platform.isAndroid) {
-      await _updateAndroidWidget(mockCourses, dateStr, mockTimeList);
-    } else if (Platform.isIOS) {
-      await _updateIOSWidget(mockCourses, dateStr, mockTimeList);
-    } else if (Platform.operatingSystem == 'ohos') {
-      List colorPool = await ColorPool.getColorPool();
-      await _updateHarmonyWidget(mockCourses, dateStr, mockTimeList, colorPool);
-    } else {
-      print("This platform didn't support widget");
-    }
+    final dateStr = _getWeekdayStr(todayWeekday) + " (测试)";
+    final colorPool = await ColorPool.getColorPool();
+    await _updateHarmonyWidget(mockCourses, dateStr, mockTimeList, colorPool);
   }
 }

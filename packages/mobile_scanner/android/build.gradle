@@ -29,7 +29,7 @@ android {
         namespace = 'dev.steenbakker.mobile_scanner'
     }
 
-    compileSdk 36
+    compileSdk = 36
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -46,7 +46,7 @@ android {
     }
 
     defaultConfig {
-        minSdk 23
+        minSdk = 23
         consumerProguardFiles 'proguard-rules.pro'
     }
 

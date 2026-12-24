@@ -70,8 +70,24 @@ class ScheduleCalendarReminders {
           desired[entry['id'] as String] = {...entry, 'leads': pending};
         }
       }
-      // With no previously owned events there is nothing to remove or authorize.
-      if (desired.isEmpty && state.isEmpty) return status();
+      final journal = Map<String, String>.from(state['events'] as Map? ?? {});
+      // Keep the old IDs until migration has actually removed their events.
+      // A new calendar can contain the same course keys as the previous one.
+      final previous = <String, Map<String, String>>{
+        for (final entry in (state['previousCalendars'] as Map? ?? {}).entries)
+          entry.key as String: Map<String, String>.from(entry.value as Map),
+      };
+      final pending = state['pendingInsert'] as Map?;
+      // An empty journal alone is not proof of cleanup: the calendar may
+      // have committed a write before its ID reached us.
+      if (desired.isEmpty &&
+          (state.isEmpty ||
+              (state['clean'] == true &&
+                  journal.isEmpty &&
+                  previous.isEmpty &&
+                  pending == null))) {
+        return status();
+      }
       final permission = await calendar.hasPermissions();
       if (!permission.isSuccess || permission.data != true) {
         return status(denied: true, message: '请允许访问日历后重试，旧提醒可能仍然生效。');
@@ -132,7 +148,8 @@ class ScheduleCalendarReminders {
         return options.isEmpty ? null : options.first;
       }
 
-      final remembered = findId(known, state['calendarId'] as String?);
+      final rememberedId = state['calendarId'] as String?;
+      final remembered = findId(known, rememberedId);
       Calendar? target;
       // Android may relabel the calendar this app created and still leave it writable.
       if (remembered != null &&
@@ -162,7 +179,6 @@ class ScheduleCalendarReminders {
             target = created;
           } else {
             state['unwritableCalendarId'] = id;
-            state.remove('calendarId');
             await persist();
             target = firstWritable(known);
           }
@@ -173,31 +189,42 @@ class ScheduleCalendarReminders {
           throw const _CalendarFailure('系统里没有可写入的日历，请在系统日历中添加日历后重试。');
         }
       }
-      if (target == null) {
-        final events = state['events'];
-        final locked = known.where(
-          (c) => !writable(c) && (dedicated(c) || c.id == remembered?.id),
-        );
-        if (locked.isNotEmpty && events is Map && events.isNotEmpty) {
-          return status(
-            message: '上课提醒日历已无法修改，请在系统日历中删除只读的“三千上课”日历里的旧提醒。',
-          );
+      // Revocation needs no new destination. A renamed cloud calendar is
+      // still the source of the IDs we must verify before removing anything.
+      final calendarId = desired.isEmpty
+          ? rememberedId ?? target?.id
+          : target!.id!;
+      final recoverLegacy =
+          saved != null &&
+          desired.isNotEmpty &&
+          (state['clean'] == null || rememberedId == null) &&
+          (rememberedId == null
+              ? dedicated(target!)
+              : rememberedId == calendarId) &&
+          state['from'] != null &&
+          state['to'] != null;
+      if (desired.isNotEmpty && target != null) {
+        if (rememberedId != null && rememberedId != calendarId) {
+          if (journal.isNotEmpty) previous[rememberedId] = Map.of(journal);
+          journal
+            ..clear()
+            ..addAll(previous.remove(calendarId) ?? {});
         }
-        state.remove('calendarId');
-        state['events'] = <String, String>{};
-        await persist();
-        return status();
+        state['calendarId'] = calendarId;
+        final ownedCalendar =
+            target.accountType == 'LOCAL' || dedicated(target);
+        state['calendarMode'] = ownedCalendar ? 'dedicated' : 'fallback';
+        if (ownedCalendar) state.remove('unwritableCalendarId');
       }
-      state['calendarId'] = target.id;
-      state['calendarMode'] =
-          target.accountType == 'LOCAL' || dedicated(target)
-          ? 'dedicated'
-          : 'fallback';
-      if (dedicated(target) || target.accountType == 'LOCAL') {
-        state.remove('unwritableCalendarId');
+      state['events'] = journal;
+      state['previousCalendars'] = previous;
+      // A failed read must not prevent discovery of a legacy interrupted
+      // write on retry. Only mark migration complete after reconciliation.
+      if (recoverLegacy) {
+        state.remove('clean');
+      } else {
+        state['clean'] = false;
       }
-      final calendarId = state['calendarId'] as String;
-      final journal = Map<String, dynamic>.from(state['events'] as Map? ?? {});
       for (final entry in desired.values) {
         final from = (entry['startMs'] as int) - 86400000;
         final to = (entry['endMs'] as int) + 86400000;
@@ -205,74 +232,122 @@ class ScheduleCalendarReminders {
         state['to'] = max(state['to'] as int? ?? to, to);
       }
       await persist(); // The recovery range must exist before the first event save.
-      final existing = <String, Event>{};
-      final lockedOwned = <Event>[];
-      Future<void> collect(
-        String id,
-        RetrieveEventsParams params,
-        bool required,
-      ) async {
-        final result = await calendar.retrieveEvents(id, params);
-        if (!result.isSuccess) {
-          if (required) {
-            throw const _CalendarFailure('无法核对已写入的提醒，请重试。');
-          }
+      final byKey = <String, Event>{};
+      final untracked = <String, List<Event>>{};
+      final migrated = <Event>[];
+      final locked = <String>{};
+      String notes(String key) => '由三千上课自动维护，请在 App 内修改课程和提醒。\n$prefix$key]';
+
+      Future<void> collectCalendar(Calendar host) async {
+        final id = host.id!;
+        final ids = id == calendarId
+            ? journal
+            : previous[id] ?? <String, String>{};
+        final recovering = pending != null && pending['calendarId'] == id;
+        final readOnly = !writable(host);
+        if (id != calendarId &&
+            ids.isEmpty &&
+            !recovering &&
+            !(readOnly && dedicated(host))) {
           return;
         }
-        final host = findId(known, id);
-        for (final e in result.data!) {
-          if (e.eventId == null || e.calendarId != id || keyOf(e) == null) {
-            continue;
+
+        final rows = <String, Event>{};
+        Future<void> collect(RetrieveEventsParams params) async {
+          final result = await calendar.retrieveEvents(id, params);
+          if (readOnly &&
+              !recovering &&
+              (!result.isSuccess || result.data == null)) {
+            locked.add(id);
+            return;
           }
-          if (host != null && !writable(host)) {
-            lockedOwned.add(e);
-          } else {
-            existing[e.eventId!] = e;
+          final events = _require(result, '无法核对已写入的提醒，请重试。');
+          for (final e in events) {
+            if (e.eventId != null && e.calendarId == id && keyOf(e) != null) {
+              rows[e.eventId!] = e;
+            }
           }
         }
-      }
 
-      Future<void> collectCalendar(String id, bool required) async {
-        if (state['from'] != null && state['to'] != null) {
-          // EventKit limits date-range queries; querying in yearly chunks also
-          // recovers writes interrupted before their returned ID was journaled.
+        if ((recovering ||
+                readOnly ||
+                (id == calendarId && desired.isNotEmpty)) &&
+            state['from'] != null &&
+            state['to'] != null) {
+          // EventKit limits date-range queries. Only the destination, an
+          // interrupted write or a locked reminder calendar needs a scan.
           var from = state['from'] as int;
           final end = state['to'] as int;
           while (from < end) {
             final to = min(from + 365 * 86400000, end);
             await collect(
-              id,
               RetrieveEventsParams(
                 startDate: DateTime.fromMillisecondsSinceEpoch(from),
                 endDate: DateTime.fromMillisecondsSinceEpoch(to),
               ),
-              required,
             );
             from = to;
           }
         }
-        final ids = journal.values.cast<String>().toSet().toList();
-        for (var i = 0; i < ids.length; i += 100) {
+        final missing = ids.values
+            .where((id) => !rows.containsKey(id))
+            .toList();
+        for (var i = 0; i < missing.length; i += 100) {
           await collect(
-            id,
             RetrieveEventsParams(
-              eventIds: ids.sublist(i, min(i + 100, ids.length)),
+              eventIds: missing.sublist(i, min(i + 100, missing.length)),
             ),
-            required,
           );
+        }
+
+        if (recovering) {
+          // Only a newly appeared match to this exact interrupted insert can
+          // supply a missing ID. A copy present before the attempt is private.
+          final key = pending['key'] as String;
+          final before = pending['before'] as List;
+          final matches = rows.values
+              .where(
+                (e) =>
+                    !before.contains(e.eventId) &&
+                    e.description == notes(key) &&
+                    e.title == pending['title'] &&
+                    (e.location ?? '') == pending['location'] &&
+                    e.start?.millisecondsSinceEpoch == pending['start'] &&
+                    e.end?.millisecondsSinceEpoch == pending['end'],
+              )
+              .toList();
+          if (matches.length > 1) {
+            throw const _CalendarFailure('有多条相同的提醒，无法确认原日程，请核对系统日历后重试。');
+          }
+          if (matches.isNotEmpty) {
+            ids[key] = matches.single.eventId!;
+            if (id != calendarId) previous[id] = ids;
+          }
+        }
+
+        for (final e in rows.values) {
+          final key = keyOf(e)!;
+          final tracked = ids[key] == e.eventId;
+          if (readOnly) {
+            if (tracked || dedicated(host)) locked.add(id);
+          } else if (tracked) {
+            if (id == calendarId) {
+              byKey[key] = e;
+            } else {
+              migrated.add(e);
+            }
+          } else if (id == calendarId) {
+            (untracked[key] ??= []).add(e);
+          }
         }
       }
 
-      await collectCalendar(calendarId, true);
-      for (final c in known) {
-        if (c.id != null && c.id != calendarId) {
-          await collectCalendar(c.id!, false);
-        }
+      for (final host in known) {
+        if (host.id != null) await collectCalendar(host);
       }
-      final byKey = <String, Event>{};
-      for (final e in existing.values) {
-        if (e.calendarId != calendarId) continue;
-        byKey.putIfAbsent(keyOf(e)!, () => e);
+      if (pending != null) {
+        state.remove('pendingInsert');
+        await persist();
       }
       final kept = <String>{};
       final zone = timeZoneDatabase.get('Asia/Shanghai');
@@ -290,7 +365,7 @@ class ScheduleCalendarReminders {
         List<int> minutes, {
         bool supplement = false,
       }) async {
-        final prior = byKey[key];
+        var prior = byKey[key];
         final label = minutes.first == 1440
             ? '24 小时'
             : minutes.first == 180
@@ -303,7 +378,7 @@ class ScheduleCalendarReminders {
           status: EventStatus.Confirmed,
           title: '${entry['title']}${supplement ? ' · 提前$label提醒' : ''}',
           location: entry['classroom'] as String?,
-          description: '由三千上课自动维护，请在 App 内修改课程和提醒。\n$prefix$key]',
+          description: notes(key),
           start: TZDateTime.fromMillisecondsSinceEpoch(
             zone,
             entry['startMs'] as int,
@@ -315,6 +390,21 @@ class ScheduleCalendarReminders {
           reminders: minutes.map((m) => Reminder(minutes: m)).toList(),
         );
         final wanted = minutes.toSet();
+        // Older versions persisted only a recovery range. Recover one exact
+        // match on the original destination, never a substitute for a known ID.
+        if (prior == null && recoverLegacy && !journal.containsKey(key)) {
+          final matches = (untracked[key] ?? const <Event>[])
+              .where(
+                (e) => sameContent(e, event) && wanted.containsAll(alarms(e)),
+              )
+              .toList();
+          if (matches.length == 1) {
+            prior = matches.single;
+            event.eventId = prior.eventId;
+            journal[key] = prior.eventId!;
+            await persist();
+          }
+        }
         if (prior != null &&
             sameContent(prior, event) &&
             alarms(prior).length == wanted.length &&
@@ -322,12 +412,26 @@ class ScheduleCalendarReminders {
           kept.add(prior.eventId!);
           return prior;
         }
+        if (prior == null) {
+          state['pendingInsert'] = {
+            'calendarId': calendarId,
+            'key': key,
+            'title': event.title,
+            'location': event.location ?? '',
+            'start': event.start!.millisecondsSinceEpoch,
+            'end': event.end!.millisecondsSinceEpoch,
+            'before': [
+              for (final e in untracked[key] ?? const <Event>[]) e.eventId,
+            ],
+          };
+          await persist();
+        }
         final id = _require(
           await calendar.createOrUpdateEvent(event),
           '部分提醒写入失败，请重试；已写入的提醒会核对后更新。',
         );
         journal[key] = id;
-        state['events'] = journal;
+        state.remove('pendingInsert');
         await persist();
         final readback = _require(
           await calendar.retrieveEvents(
@@ -372,21 +476,31 @@ class ScheduleCalendarReminders {
         }
         count += minutes.length;
       }
-      // Delete only verified owned entries, including duplicates from interrupted
-      // operations. Never touch manual exports or unrelated user calendar items.
-      for (final e in existing.values.where((e) => !kept.contains(e.eventId))) {
+      // The footer survives copying. Only a verified ID in its own calendar
+      // is eligible for automatic cleanup, never another copy of the marker.
+      for (final e in [
+        ...migrated,
+        ...byKey.values.where((e) => !kept.contains(e.eventId)),
+      ]) {
         if (!_require(await calendar.deleteOwnedEvent(e), '旧课程提醒尚未完全撤销，请重试。')) {
           throw const _CalendarFailure('旧课程提醒尚未完全撤销，请重试。');
         }
       }
-      journal.removeWhere((key, id) => !kept.contains(id));
-      for (final e in byKey.entries) {
-        if (kept.contains(e.value.eventId)) journal[e.key] = e.value.eventId;
+      if (!locked.contains(calendarId)) {
+        journal.removeWhere((key, id) => !kept.contains(id));
       }
-      state['events'] = journal;
+      previous.removeWhere((id, _) => !locked.contains(id));
+      state['clean'] = desired.isEmpty && locked.isEmpty;
+      if (state['clean'] == true) {
+        state.remove('from');
+        state.remove('to');
+      }
       await persist();
+      if (desired.isEmpty && locked.isNotEmpty) {
+        return status(message: '上课提醒日历已无法修改，请在系统日历中删除只读的“三千上课”日历里的旧提醒。');
+      }
       return status(
-        notice: lockedOwned.isEmpty
+        notice: locked.isEmpty
             ? null
             : '有一份上课提醒日历已经不能修改，旧提醒可能还在。请到系统日历删除只读的“三千上课”日历，避免和这次的提醒重复。',
       );

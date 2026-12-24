@@ -21,6 +21,8 @@ class _SchoolAccountViewState extends State<SchoolAccountView> {
   final _passwordFocus = FocusNode();
   String? _localId;
   String _savedAccount = '';
+  String? _passwordAccount;
+  bool _loading = true;
   bool _busy = false;
   bool _hydrating = false;
   bool _passwordMasked = false;
@@ -31,8 +33,8 @@ class _SchoolAccountViewState extends State<SchoolAccountView> {
   @override
   void initState() {
     super.initState();
-    _account.addListener(_onCredentialEdited);
-    _password.addListener(_onCredentialEdited);
+    _account.addListener(_onAccountEdited);
+    _password.addListener(_onPasswordEdited);
     _passwordFocus.addListener(_onPasswordFocus);
     _load();
   }
@@ -48,22 +50,24 @@ class _SchoolAccountViewState extends State<SchoolAccountView> {
         _savedAccount = _account.text;
         if (_localId != null) _applyPasswordMask();
         _hydrating = false;
-        setState(() {});
       }
     } catch (e) {
       if (mounted) setState(() => _message = _errorText(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
   }
 
   @override
   void dispose() {
     _autoSaveTimer?.cancel();
-    _account.removeListener(_onCredentialEdited);
-    _password.removeListener(_onCredentialEdited);
+    _account.removeListener(_onAccountEdited);
+    _password.removeListener(_onPasswordEdited);
     _passwordFocus.removeListener(_onPasswordFocus);
     final account = _account.text.trim();
     final password = _password.text;
-    if (_saveInFlight == null &&
+    if (!_loading &&
+        _saveInFlight == null &&
         !_passwordMasked &&
         account.isNotEmpty &&
         password.isNotEmpty &&
@@ -86,18 +90,45 @@ class _SchoolAccountViewState extends State<SchoolAccountView> {
 
   void _applyPasswordMask() {
     _passwordMasked = true;
+    _passwordAccount = _savedAccount;
     _password.text = SecretMask.placeholder;
   }
 
-  void _onCredentialEdited() {
+  void _onAccountEdited() {
+    if (_hydrating) return;
+    final account = _account.text.trim();
+    _hydrating = true;
+    // A password entered before the first username is still unassigned.
+    // A saved or in-flight password must stay with its original account.
+    if (_passwordAccount != null && _passwordAccount != account) {
+      _passwordAccount = null;
+      _passwordMasked = false;
+      _password.clear();
+    }
+    if (_localId != null &&
+        account == _savedAccount &&
+        !_passwordFocus.hasFocus &&
+        _password.text.isEmpty) {
+      _applyPasswordMask();
+    }
+    _hydrating = false;
+    _scheduleAutoSave();
+  }
+
+  void _onPasswordEdited() {
     if (_hydrating) return;
     if (_passwordMasked && _password.text != SecretMask.placeholder) {
       _passwordMasked = false;
     }
+    final account = _account.text.trim();
+    _passwordAccount = account.isEmpty || _password.text.isEmpty
+        ? null
+        : account;
     _scheduleAutoSave();
   }
 
   void _onPasswordFocus() {
+    if (_loading) return;
     if (_passwordFocus.hasFocus) {
       if (_passwordMasked) {
         _hydrating = true;
@@ -108,7 +139,9 @@ class _SchoolAccountViewState extends State<SchoolAccountView> {
       }
       return;
     }
-    if (_password.text.isEmpty && _localId != null) {
+    if (_password.text.isEmpty &&
+        _localId != null &&
+        _account.text.trim() == _savedAccount) {
       _hydrating = true;
       _applyPasswordMask();
       _hydrating = false;
@@ -124,7 +157,8 @@ class _SchoolAccountViewState extends State<SchoolAccountView> {
   }
 
   void _scheduleAutoSave() {
-    if (_busy) return;
+    if (_busy || _loading) return;
+    if (_message.isNotEmpty) setState(() => _message = '');
     _autoSaveTimer?.cancel();
     _autoSaveTimer = Timer(_autoSaveDelay, () {
       if (!mounted) return;
@@ -140,8 +174,13 @@ class _SchoolAccountViewState extends State<SchoolAccountView> {
       _passwordMasked || _password.text == SecretMask.placeholder;
 
   Future<void> _saveIfReady() {
+    if (_loading) return Future.value();
     final current = _saveInFlight;
-    if (current != null) return current;
+    if (current != null) {
+      return current.then((_) async {
+        if (mounted) await _saveIfReady();
+      });
+    }
     final run = _saveBody();
     _saveInFlight = run;
     return run.whenComplete(() {
@@ -153,28 +192,33 @@ class _SchoolAccountViewState extends State<SchoolAccountView> {
     final account = _account.text.trim();
     final password = _password.text;
     final masked = _passwordIsMask;
-    if (account.isEmpty) return;
-    if (masked && _localId != null && account == _savedAccount) return;
-    if (masked && _localId == null) return;
-    if (!masked && password.isEmpty) {
+    if (account.isEmpty) {
+      if (_busy && _localId != null) {
+        throw const FormatException('如需在网页中自行登录，请先清除已保存账号。');
+      }
+      return;
+    }
+    if (masked || password.isEmpty) {
       if (_localId != null && account != _savedAccount) {
         throw const FormatException('更换账号时请填写该账号的密码');
       }
       return;
     }
+    _passwordAccount = account;
     final saved = await ScheduleDerivedDataService.channel
         .invokeMapMethod<String, dynamic>('saveSchoolAccount', {
           'account': account,
-          if (!masked) 'password': password,
-          if (masked) 'keepPassword': true,
+          'password': password,
         });
     if (!mounted) return;
     if (saved?['accountLocalId'] is! String || saved?['account'] is! String) {
       throw const FormatException('账号保存未完成，请重试');
     }
-    _hydrating = true;
     _localId = saved!['accountLocalId'] as String;
     _savedAccount = saved['account'] as String;
+    // An older save must not replace a different account being entered.
+    if (_account.text.trim() != account || _password.text != password) return;
+    _hydrating = true;
     _account.text = _savedAccount;
     _applyPasswordMask();
     _hydrating = false;
@@ -243,8 +287,11 @@ class _SchoolAccountViewState extends State<SchoolAccountView> {
   }
 
   Future<void> _clear() async {
+    if (_busy || _loading) return;
+    setState(() => _loading = true);
     _autoSaveTimer?.cancel();
     try {
+      await _saveInFlight?.catchError((Object _) {});
       await ScheduleDerivedDataService.channel.invokeMethod(
         'deleteSchoolAccount',
       );
@@ -252,6 +299,7 @@ class _SchoolAccountViewState extends State<SchoolAccountView> {
         _hydrating = true;
         _localId = null;
         _savedAccount = '';
+        _passwordAccount = null;
         _passwordMasked = false;
         _account.clear();
         _password.clear();
@@ -260,6 +308,8 @@ class _SchoolAccountViewState extends State<SchoolAccountView> {
       }
     } catch (e) {
       if (mounted) setState(() => _message = _errorText(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -294,7 +344,7 @@ class _SchoolAccountViewState extends State<SchoolAccountView> {
           const ScheduleSection('学校账号'),
           TextField(
             controller: _account,
-            enabled: !_busy,
+            enabled: !_busy && !_loading,
             textInputAction: TextInputAction.next,
             decoration: const InputDecoration(
               labelText: '学校登录账号（可留空）',
@@ -307,7 +357,7 @@ class _SchoolAccountViewState extends State<SchoolAccountView> {
           TextField(
             controller: _password,
             focusNode: _passwordFocus,
-            enabled: !_busy,
+            enabled: !_busy && !_loading,
             obscureText: true,
             enableSuggestions: false,
             autocorrect: false,
@@ -315,11 +365,11 @@ class _SchoolAccountViewState extends State<SchoolAccountView> {
           ),
           const SizedBox(height: 16),
           FilledButton(
-            onPressed: _busy ? null : _open,
+            onPressed: _busy || _loading ? null : _open,
             child: Text(_busy ? '正在打开学校网页…' : '打开学校网页'),
           ),
           TextButton(
-            onPressed: _busy || _localId == null ? null : _clear,
+            onPressed: _busy || _loading || _localId == null ? null : _clear,
             child: const Text('清除已保存账号'),
           ),
           const SizedBox(height: 8),

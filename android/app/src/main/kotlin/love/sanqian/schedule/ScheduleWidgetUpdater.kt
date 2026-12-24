@@ -88,7 +88,7 @@ object ScheduleWidgetUpdater {
                 // wrapped titles, font scale, padding and the overflow footer.
                 val maximum = minOf(presentation.dayRows.size, height / 36).coerceAtLeast(1)
                 for (capacity in maximum downTo 1) {
-                    val candidate = RemoteViews(views)
+                    val candidate = copyForMeasurement(views)
                     bindLarge(app, candidate, presentation, now, capacity)
                     if (capacity == 1 || fits(app, candidate, width, height)) {
                         views = candidate
@@ -99,7 +99,7 @@ object ScheduleWidgetUpdater {
             medium -> {
                 val maximum = if (tight) 0 else minOf(2, presentation.following.size)
                 for (capacity in maximum downTo 0) {
-                    val candidate = RemoteViews(views)
+                    val candidate = copyForMeasurement(views)
                     bindMedium(app, candidate, presentation, capacity)
                     val content = candidate.apply(app, null)
                     val header = content.findViewById<View>(R.id.widget_date)
@@ -230,7 +230,10 @@ object ScheduleWidgetUpdater {
             row.setTextViewText(R.id.widget_day_title, course.title)
             row.setTextViewText(R.id.widget_day_place, (if (course.active) "上课中 · " else "") + course.place)
             row.setInt(R.id.widget_day, "setBackgroundResource", if (course.active) R.drawable.widget_next_background else 0)
-            row.setFloat(R.id.widget_day, "setAlpha", if (course.endMs <= now) 0.55f else 1f)
+            // Older launchers reject setAlpha when applying RemoteViews.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                row.setFloat(R.id.widget_day, "setAlpha", if (course.endMs <= now) 0.55f else 1f)
+            }
             row.setOnClickPendingIntent(R.id.widget_day, openIntent(context, course, now))
             row.setContentDescription(R.id.widget_day, "${course.time}，${course.title}，${course.place}")
             views.addView(R.id.widget_days, row)
@@ -239,6 +242,10 @@ object ScheduleWidgetUpdater {
         views.setViewVisibility(R.id.widget_more, if (more) View.VISIBLE else View.GONE)
         views.setTextViewText(R.id.widget_more, "共 ${p.dayRows.size} 节 · 点开查看完整日程")
     }
+
+    @Suppress("DEPRECATION")
+    private fun copyForMeasurement(views: RemoteViews): RemoteViews =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) RemoteViews(views) else views.clone()
 
     private fun fits(context: Context, views: RemoteViews, width: Int, height: Int): Boolean {
         val content = views.apply(context, null)

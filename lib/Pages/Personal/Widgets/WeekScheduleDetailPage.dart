@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../Components/ScheduleDesign.dart';
 import '../../../Models/CourseModel.dart';
 import '../../../Models/PersonalSchedule.dart';
 import '../../../Utils/SavedCourseFacts.dart';
@@ -13,6 +14,7 @@ class WeekScheduleDetailPage extends StatelessWidget {
   final DateTime now;
   final Color Function(CourseOccurrence) colorForCourse;
   final ValueChanged<Course> onCourseTap;
+  final ValueChanged<int>? onWeekChanged;
 
   const WeekScheduleDetailPage({
     super.key,
@@ -21,6 +23,7 @@ class WeekScheduleDetailPage extends StatelessWidget {
     required this.now,
     required this.colorForCourse,
     required this.onCourseTap,
+    this.onWeekChanged,
   });
 
   static const _weekdays = ['一', '二', '三', '四', '五', '六', '日'];
@@ -28,11 +31,15 @@ class WeekScheduleDetailPage extends StatelessWidget {
   static String _date(DateTime date) => '${date.month}/${date.day}';
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      scheduleGridScaling(Builder(builder: _buildGrid));
+
+  Widget _buildGrid(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final occurrences = schedule.inWeek(week);
     final axis = _TimeAxis.fromSchedule(
       schedule.periods,
+      occurrences,
       MediaQuery.textScalerOf(context).scale(1),
     );
     final placed = <_TimeCourse>[];
@@ -53,28 +60,57 @@ class WeekScheduleDetailPage extends StatelessWidget {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(18, 8, 8, 12),
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
                 child: Row(
                   children: [
-                    const Text(
-                      '完整周表',
-                      style: TextStyle(
-                        fontSize: 21,
-                        fontWeight: FontWeight.w700,
+                    if (onWeekChanged != null)
+                      IconButton(
+                        tooltip: '上一周',
+                        onPressed: () => onWeekChanged!(week - 1),
+                        icon: const Icon(Icons.chevron_left_rounded),
                       ),
-                    ),
-                    const SizedBox(width: 10),
                     Expanded(
-                      child: Text(
-                        '${week < 1 ? '开学前' : '第 $week 周'} · '
-                        '${_date(schedule.dateFor(week, 1))} — '
-                        '${_date(schedule.dateFor(week, 7))}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colors.onSurfaceVariant,
-                        ),
+                      child: Column(
+                        children: [
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 10,
+                            children: [
+                              const Text(
+                                '完整周表',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                week < 1 ? '开学前' : '第 $week 周',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Text(
+                            '${_date(schedule.dateFor(week, 1))} — ${_date(schedule.dateFor(week, 7))}',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
+                    if (onWeekChanged != null)
+                      IconButton(
+                        tooltip: '下一周',
+                        onPressed: () => onWeekChanged!(week + 1),
+                        icon: const Icon(Icons.chevron_right_rounded),
+                      ),
                     IconButton(
                       tooltip: '关闭完整周表',
                       onPressed: () => Navigator.of(context).pop(),
@@ -100,7 +136,7 @@ class WeekScheduleDetailPage extends StatelessWidget {
                     for (var day = 1; day <= 7; day++)
                       Expanded(
                         child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          padding: const EdgeInsets.symmetric(vertical: 6),
                           decoration: BoxDecoration(
                             color: day == today
                                 ? colors.primaryContainer.withValues(alpha: .6)
@@ -109,15 +145,31 @@ class WeekScheduleDetailPage extends StatelessWidget {
                               top: Radius.circular(8),
                             ),
                           ),
-                          child: Text(
-                            '周${_weekdays[day - 1]}',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: day == today
-                                  ? colors.primary
-                                  : colors.onSurfaceVariant,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Column(
+                              children: [
+                                Text(
+                                  '周${_weekdays[day - 1]}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: day == today
+                                        ? colors.primary
+                                        : colors.onSurfaceVariant,
+                                  ),
+                                ),
+                                Text(
+                                  '${schedule.dateFor(week, day).day}',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: day == today
+                                        ? colors.primary
+                                        : colors.onSurface,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -130,96 +182,98 @@ class WeekScheduleDetailPage extends StatelessWidget {
                   behavior: ScrollConfiguration.of(
                     context,
                   ).copyWith(scrollbars: false),
-                  child: SingleChildScrollView(
-                    key: const ValueKey('week-detail-scroll'),
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-                    child: Column(
-                      children: [
-                        if (occurrences.isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.all(20),
-                            child: Text(
-                              '这一周暂无课程',
-                              style: TextStyle(color: colors.onSurfaceVariant),
-                            ),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      if (placed.isEmpty) {
+                        return Center(
+                          child: Text(
+                            '这一周暂无课程',
+                            style: TextStyle(color: colors.onSurfaceVariant),
                           ),
-                        LayoutBuilder(
-                          builder: (context, constraints) {
-                            final blocks = _blocks(placed);
-                            final dayWidth = math.max(
+                        );
+                      }
+                      final blocks = _blocks(placed);
+                      final dayWidth = math.max(
+                        0.0,
+                        (constraints.maxWidth - 24 - _timeWidth) / 7,
+                      );
+                      axis.fitCourseText(blocks, dayWidth, context);
+                      final first = axis.y(
+                        placed.map((entry) => entry.startRow).reduce(math.min),
+                      );
+                      final viewport = constraints.maxHeight;
+                      // Keep the morning visible if the first class already fits.
+                      // On a late start, reveal the first class with some context.
+                      final offset = first > viewport * .60
+                          ? (first - viewport * .12).clamp(
                               0.0,
-                              (constraints.maxWidth - _timeWidth) / 7,
-                            );
-                            axis.fitCourseText(
-                              blocks,
-                              dayWidth,
-                              MediaQuery.textScalerOf(context),
-                            );
-                            return Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                SizedBox(
-                                  width: _timeWidth,
-                                  height: axis.height,
-                                  child: Stack(
-                                    children: [
-                                      for (var i = 0; i < axis.rows.length; i++)
-                                        Positioned(
-                                          top: axis.y(i),
-                                          height: axis.rows[i].height,
-                                          left: 0,
-                                          right: 4,
-                                          child: _periodLabel(
-                                            context,
-                                            axis.rows[i],
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                                SizedBox(
-                                  width: math.max(
-                                    0,
-                                    constraints.maxWidth - _timeWidth,
-                                  ),
-                                  height: axis.height,
-                                  child: Stack(
-                                    clipBehavior: Clip.none,
-                                    children: [
-                                      Positioned.fill(
-                                        child: CustomPaint(
-                                          painter: _WeekGridPainter(
-                                            axis: axis,
-                                            lineColor: colors.outlineVariant
-                                                .withValues(alpha: .5),
-                                            today: today,
-                                            todayColor: colors.primary
-                                                .withValues(alpha: .035),
-                                          ),
+                              math.max(0.0, axis.height - viewport + 16),
+                            )
+                          : 0.0;
+                      return _WeekViewport(
+                        key: ValueKey((schedule.tableId, week)),
+                        initialOffset: offset.toDouble(),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(
+                              width: _timeWidth,
+                              height: axis.height,
+                              child: Stack(
+                                children: [
+                                  for (var i = 0; i < axis.rows.length; i++)
+                                    Positioned(
+                                      top: axis.y(i),
+                                      height: axis.rows[i].height,
+                                      left: 0,
+                                      right: 4,
+                                      child: _periodLabel(
+                                        context,
+                                        axis.rows[i],
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            SizedBox(
+                              width: math.max(0, dayWidth * 7),
+                              height: axis.height,
+                              child: Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  Positioned.fill(
+                                    child: CustomPaint(
+                                      painter: _WeekGridPainter(
+                                        axis: axis,
+                                        lineColor: colors.outlineVariant
+                                            .withValues(alpha: .5),
+                                        today: today,
+                                        todayColor: colors.primary.withValues(
+                                          alpha: .035,
                                         ),
                                       ),
-                                      for (final block in blocks)
-                                        Positioned(
-                                          left: (block.day - 1) * dayWidth + 2,
-                                          width: math.max(0, dayWidth - 4),
-                                          top: axis.y(block.startRow) + 2,
-                                          height: math.max(
-                                            0,
-                                            axis.y(block.endRow) -
-                                                axis.y(block.startRow) -
-                                                4,
-                                          ),
-                                          child: _courseBlock(context, block),
-                                        ),
-                                    ],
+                                    ),
                                   ),
-                                ),
-                              ],
-                            );
-                          },
+                                  for (final block in blocks)
+                                    Positioned(
+                                      left: (block.day - 1) * dayWidth + 2,
+                                      width: math.max(0, dayWidth - 4),
+                                      top: axis.y(block.startRow) + 2,
+                                      height: math.max(
+                                        0,
+                                        axis.y(block.endRow) -
+                                            axis.y(block.startRow) -
+                                            4,
+                                      ),
+                                      child: _courseBlock(context, block),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                      );
+                    },
                   ),
                 ),
               ),
@@ -312,33 +366,70 @@ class WeekScheduleDetailPage extends StatelessWidget {
               ),
             );
           },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (var i = 0; i < lines.length; i++) ...[
-                  if (i > 0) const SizedBox(height: 6),
-                  Text(
-                    lines[i].$1,
-                    softWrap: true,
-                    style: _courseNameStyle.copyWith(color: color),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    lines[i].$2,
-                    softWrap: true,
-                    style: _courseRoomStyle.copyWith(color: color),
-                  ),
+          child: ExcludeSemantics(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < lines.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 6),
+                    Text(
+                      lines[i].$1,
+                      softWrap: true,
+                      style: _courseNameStyle.copyWith(color: color),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      lines[i].$2,
+                      softWrap: true,
+                      style: _courseRoomStyle.copyWith(color: color),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+class _WeekViewport extends StatefulWidget {
+  final double initialOffset;
+  final Widget child;
+
+  const _WeekViewport({
+    super.key,
+    required this.initialOffset,
+    required this.child,
+  });
+
+  @override
+  State<_WeekViewport> createState() => _WeekViewportState();
+}
+
+class _WeekViewportState extends State<_WeekViewport> {
+  late final _controller = ScrollController(
+    initialScrollOffset: widget.initialOffset,
+    keepScrollOffset: false,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    controller: _controller,
+    key: const ValueKey('week-detail-scroll'),
+    padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+    child: widget.child,
+  );
 }
 
 const _courseNameStyle = TextStyle(
@@ -369,7 +460,6 @@ class _TimeRow {
   final String label;
   double height;
   final bool isBreak;
-  final int? sourcePeriod;
 
   _TimeRow({
     required this.start,
@@ -377,51 +467,80 @@ class _TimeRow {
     required this.height,
     required this.isBreak,
     this.label = '时间待定',
-    this.sourcePeriod,
   });
 }
 
 class _TimeAxis {
   final List<_TimeRow> rows;
-  final List<int> _sourceStarts;
-  final List<int> _sourceEnds;
+  final List<int> _index;
+  late List<double> offsets;
 
-  const _TimeAxis(this.rows, this._sourceStarts, this._sourceEnds);
+  _TimeAxis(this.rows, this._index);
 
-  static _TimeAxis fromSchedule(List<Map> periods, double scale) {
-    final detailed = _fromPeriods(periods, scale);
-    final starts = <int>[];
-    final ends = <int>[];
-    for (var source = 0; source < periods.length; source++) {
-      final indexes = <int>[];
-      for (var row = 0; row < detailed.length; row++) {
-        if (detailed[row].sourcePeriod == source) indexes.add(row);
+  static _TimeAxis fromSchedule(
+    List<Map> periods,
+    List<CourseOccurrence> occurrences,
+    double scale,
+  ) {
+    final used = <int>{};
+    final spanned = <int>{};
+    for (final occurrence in occurrences) {
+      final start = (occurrence.course.startTime ?? 0) - 1;
+      final end = start + (occurrence.course.timeCount ?? 0);
+      for (var i = start; i <= end && i < periods.length; i++) {
+        used.add(i);
+        if (end > start) spanned.add(i);
       }
-      starts.add(indexes.isEmpty ? -1 : indexes.first);
-      ends.add(indexes.isEmpty ? -1 : indexes.last + 1);
     }
-    return _TimeAxis(detailed, starts, ends);
-  }
-
-  static List<_TimeRow> _fromPeriods(List<Map> periods, double scale) {
-    final rows = <_TimeRow>[];
+    // Exact clock slots are append-only in storage so edits never renumber
+    // another course. Insert just this week's custom slots into the display
+    // axis, retaining the original order of named bands and multi-period rows.
+    final order = <int>[];
+    final custom = <int>[];
+    final clockAxis = periods.every((p) => '${p['start'] ?? ''}'.isNotEmpty);
     for (var i = 0; i < periods.length; i++) {
+      final slot = periods[i];
+      if (slot['manual_clock'] == true) {
+        if (used.contains(i)) custom.add(i);
+      } else if (slot['import_time_kind'] == 'clock' &&
+          slot['source_period'] == null &&
+          !spanned.contains(i) &&
+          clockAxis) {
+        custom.add(i);
+      } else {
+        order.add(i);
+      }
+    }
+    for (final i in custom) {
+      final start = '${periods[i]['start'] ?? ''}';
+      final position = order.indexWhere((j) {
+        final other = '${periods[j]['start'] ?? ''}';
+        return other.isNotEmpty && other.compareTo(start) > 0;
+      });
+      order.insert(position < 0 ? order.length : position, i);
+    }
+    final indexes = List.filled(periods.length, -1);
+    final rows = <_TimeRow>[];
+    String latestEnd = '';
+    for (final i in order) {
       final p = periods[i];
       final start = '${p['start'] ?? ''}';
       final end = '${p['end'] ?? ''}';
       if (rows.isNotEmpty &&
           start.isNotEmpty &&
-          rows.last.end.isNotEmpty &&
-          _minutes(start) - _minutes(rows.last.end) > 5) {
+          latestEnd.isNotEmpty &&
+          _minutes(start) - _minutes(latestEnd) > 5) {
         rows.add(
           _TimeRow(
-            start: rows.last.end,
+            start: latestEnd,
             end: start,
             height: 22 * scale,
             isBreak: true,
           ),
         );
       }
+      if (end.isEmpty || end.compareTo(latestEnd) > 0) latestEnd = end;
+      indexes[i] = rows.length;
       rows.add(
         _TimeRow(
           start: start,
@@ -429,11 +548,10 @@ class _TimeAxis {
           label: '${p['label'] ?? '第 ${i + 1} 节'}',
           height: 68 * scale,
           isBreak: false,
-          sourcePeriod: i,
         ),
       );
     }
-    return rows;
+    return _TimeAxis(rows, indexes);
   }
 
   static int _minutes(String value) {
@@ -444,26 +562,22 @@ class _TimeAxis {
 
   (int, int)? boundsFor(int startPeriod, int count) {
     final source = startPeriod - 1;
-    final span = count + 1;
-    if (source < 0 || source >= _sourceStarts.length || span < 1) {
+    final endSource = source + count;
+    if (source < 0 ||
+        count < 0 ||
+        endSource >= _index.length ||
+        _index[source] < 0 ||
+        _index[endSource] < _index[source]) {
       return null;
     }
-    final endSource = source + span - 1;
-    if (endSource >= _sourceEnds.length ||
-        _sourceStarts[source] < 0 ||
-        _sourceEnds[endSource] < 0) {
-      return null;
-    }
-    // One stored session keeps a single cell, including when it covers
-    // several imported periods.
-    return (_sourceStarts[source], _sourceEnds[endSource]);
+    return (_index[source], _index[endSource] + 1);
   }
 
   /// Every class row uses the tallest cell, so the grid stays even.
   void fitCourseText(
     List<_CourseBlock> blocks,
     double dayWidth,
-    TextScaler scaler,
+    BuildContext context,
   ) {
     final textWidth = math.max(8.0, dayWidth - 12);
     var uniform = 0.0;
@@ -480,22 +594,19 @@ class _TimeAxis {
       for (var i = block.startRow; i < block.endRow && i < rows.length; i++) {
         if (rows[i].isBreak) breakHeight += rows[i].height;
       }
-      final needed = _courseTextHeight(block, textWidth, scaler) + 20;
+      final needed = _courseTextHeight(block, textWidth, context) + 20;
       final perRow = math.max(0.0, (needed - breakHeight) / teaching.length);
       uniform = math.max(uniform, perRow);
     }
+    offsets = [0];
     for (final row in rows) {
       if (!row.isBreak) row.height = uniform;
+      offsets.add(offsets.last + row.height);
     }
   }
 
-  double get height => rows.fold(0, (sum, row) => sum + row.height);
-  double y(int row) => rows.take(row).fold(0, (sum, item) => sum + item.height);
-  Iterable<double> get offsets sync* {
-    for (var row = 0; row <= rows.length; row++) {
-      yield y(row);
-    }
-  }
+  double get height => offsets.last;
+  double y(int row) => offsets[row];
 }
 
 class _CourseBlock {
@@ -549,7 +660,7 @@ List<_CourseBlock> _blocks(List<_TimeCourse> courses) {
 double _courseTextHeight(
   _CourseBlock block,
   double textWidth,
-  TextScaler scaler,
+  BuildContext context,
 ) {
   var height = 0.0;
   for (var i = 0; i < block.courses.length; i++) {
@@ -559,14 +670,14 @@ double _courseTextHeight(
       _courseName(course),
       _courseNameStyle,
       textWidth,
-      scaler,
+      context,
     );
     height += 2;
     height += _textHeight(
       _courseRoom(course),
       _courseRoomStyle,
       textWidth,
-      scaler,
+      context,
     );
   }
   return height;
@@ -576,15 +687,26 @@ double _textHeight(
   String text,
   TextStyle style,
   double width,
-  TextScaler scaler,
+  BuildContext context,
 ) {
+  // Match the Text inside the card's Material. Font and letter spacing
+  // can change the number of lines in a narrow day column.
+  final effective = Theme.of(context).textTheme.bodyMedium!.merge(style);
   final painter = TextPainter(
-    text: TextSpan(text: text, style: style),
-    textDirection: TextDirection.ltr,
-    textScaler: scaler,
+    text: TextSpan(
+      text: text,
+      style: MediaQuery.boldTextOf(context)
+          ? effective.copyWith(fontWeight: FontWeight.bold)
+          : effective,
+    ),
+    textDirection: Directionality.of(context),
+    locale: Localizations.maybeLocaleOf(context),
+    textScaler: MediaQuery.textScalerOf(context),
     maxLines: null,
   )..layout(maxWidth: math.max(1, width));
-  return painter.height;
+  final height = painter.height;
+  painter.dispose();
+  return height;
 }
 
 bool _sameSession(_TimeCourse a, _TimeCourse b) {
@@ -601,14 +723,16 @@ bool _sameSession(_TimeCourse a, _TimeCourse b) {
   if (!PersonalSchedule.sameDay(a.item.date, b.item.date)) return false;
   final left = a.item.course;
   final right = b.item.course;
-  final sameId = left.courseId != null && left.courseId == right.courseId;
-  final sameName =
-      (left.name ?? '') == (right.name ?? '') &&
-      (left.classNumber ?? '') == (right.classNumber ?? '');
-  if (!sameId && !sameName) return false;
-  final leftRoom = (left.classroom ?? '').trim();
-  final rightRoom = (right.classroom ?? '').trim();
-  return leftRoom.isEmpty || rightRoom.isEmpty || leftRoom == rightRoom;
+  // Renaming one arrangement keeps its original courseId. Compare the
+  // current course and section before folding consecutive periods together.
+  final name = (left.name ?? '').trim();
+  if (name.isEmpty || name != right.name?.trim()) return false;
+  final leftFacts = SavedCourseFacts.fromCourse(left);
+  final rightFacts = SavedCourseFacts.fromCourse(right);
+  return leftFacts.courseCode == rightFacts.courseCode &&
+      leftFacts.section == rightFacts.section &&
+      leftFacts.teacher == rightFacts.teacher &&
+      leftFacts.classroom == rightFacts.classroom;
 }
 
 class _WeekGridPainter extends CustomPainter {

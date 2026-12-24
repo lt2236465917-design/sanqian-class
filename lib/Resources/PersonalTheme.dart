@@ -7,31 +7,31 @@ ThemeData personalTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final scheme =
       ColorScheme.fromSeed(
-        seedColor: const Color(0xFF735B88),
+        seedColor: const Color(0xFF73578F),
         brightness: brightness,
       ).copyWith(
-        primary: dark ? const Color(0xFFE2CFF2) : const Color(0xFF684D7B),
+        primary: dark ? const Color(0xFFE1CCFF) : const Color(0xFF624384),
         onPrimary: dark ? const Color(0xFF392344) : Colors.white,
         primaryContainer: dark
-            ? const Color(0xFF4B365A)
-            : const Color(0xFFEDE2F2),
-        surface: dark ? const Color(0xFF211D25) : const Color(0xFFFFFEFC),
+            ? const Color(0xFF48375E)
+            : const Color(0xFFEEE5FA),
+        surface: dark ? const Color(0xFF24202A) : const Color(0xFFFFFEFC),
         surfaceContainer: dark
             ? const Color(0xFF29242E)
-            : const Color(0xFFF7F1F7),
+            : const Color(0xFFF3EEF7),
       );
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: {
-        TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
         TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
       },
     ),
     scaffoldBackgroundColor: dark
-        ? const Color(0xFF17141A)
-        : const Color(0xFFF7F5F2),
+        ? const Color(0xFF17151C)
+        : const Color(0xFFF7F6F3),
     textTheme: TextTheme(
       titleLarge: TextStyle(
         fontSize: 20,
@@ -62,10 +62,12 @@ ThemeData personalTheme(Brightness brightness) {
       systemOverlayStyle:
           (dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
               .copyWith(statusBarColor: Colors.transparent),
-      backgroundColor: Colors.transparent,
+      backgroundColor: dark ? const Color(0xFF17151C) : const Color(0xFFF7F6F3),
       foregroundColor: scheme.onSurface,
+      surfaceTintColor: Colors.transparent,
       elevation: 0,
-      scrolledUnderElevation: 0,
+      scrolledUnderElevation: 1,
+      shadowColor: scheme.shadow.withValues(alpha: .1),
       titleTextStyle: TextStyle(
         fontSize: 20,
         fontWeight: FontWeight.w600,
@@ -104,6 +106,7 @@ ThemeData personalTheme(Brightness brightness) {
     cardTheme: CardThemeData(
       elevation: 0,
       color: scheme.surface,
+      surfaceTintColor: Colors.transparent,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(22),
@@ -113,6 +116,11 @@ ThemeData personalTheme(Brightness brightness) {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: scheme.surface,
+      prefixIconColor: scheme.onSurfaceVariant,
+      floatingLabelStyle: TextStyle(
+        color: scheme.primary,
+        fontWeight: FontWeight.w600,
+      ),
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       enabledBorder: OutlineInputBorder(
@@ -143,7 +151,12 @@ ThemeData personalTheme(Brightness brightness) {
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
     ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      color: scheme.primary,
+      linearTrackColor: scheme.surfaceContainerHighest,
+    ),
     bottomSheetTheme: BottomSheetThemeData(
+      constraints: const BoxConstraints(maxWidth: 640),
       backgroundColor: scheme.surface,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(

@@ -5,7 +5,7 @@ description: 三千上课 — 个人离线课表
 # pub.dev using `pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 
-version: 1.0.0+2
+version: 1.1.0+8
 
 environment:
   sdk: ">=3.9.0 <4.0.0"
@@ -58,7 +58,6 @@ flutter:
     - res/mascot/cold-start-splash.mp4
     - res/mascot/cold-start-splash-poster.png
     - LICENSE
-    - res/schedules/zgysyjy_2026_fall.json
 
 flutter_intl:
   enabled: true

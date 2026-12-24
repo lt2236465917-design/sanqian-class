@@ -36,16 +36,21 @@ class _ScheduleWheelState extends State<ScheduleWheel> {
   @override
   Widget build(BuildContext context) {
     final color = Theme.of(context).colorScheme.onSurface;
+    final rowHeight = (MediaQuery.textScalerOf(context).scale(16) * 1.5 + 8)
+        .clamp(32.0, 46.0);
     return SizedBox(
-      height: 132,
+      height: 132 + (rowHeight - 32) * 2,
       child: CupertinoPicker(
         scrollController: _controller,
-        itemExtent: 32,
+        itemExtent: rowHeight,
         onSelectedItemChanged: widget.onChanged,
         children: [
           for (final item in widget.items)
             Center(
-              child: Text(item, style: TextStyle(fontSize: 16, color: color)),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(item, style: TextStyle(fontSize: 16, color: color)),
+              ),
             ),
         ],
       ),

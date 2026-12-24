@@ -204,6 +204,33 @@ import WidgetKit
 import ActivityKit
 import EventKit
 
+/// The single scene owns the storyboard window. Register against its engine
+/// before the first frame, including when launched from a widget.
+final class ScheduleSceneDelegate: UIResponder, UIWindowSceneDelegate {
+  var window: UIWindow?
+  private var app: AppDelegate? { UIApplication.shared.delegate as? AppDelegate }
+
+  func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
+             options connectionOptions: UIScene.ConnectionOptions) {
+    guard let window, scene is UIWindowScene else { return }
+    app?.connect(window: window, urls: connectionOptions.urlContexts)
+  }
+
+  func scene(_ scene: UIScene, openURLContexts urls: Set<UIOpenURLContext>) {
+    for context in urls {
+      _ = app?.application(UIApplication.shared, open: context.url, options: [:])
+    }
+  }
+
+  func sceneDidBecomeActive(_ scene: UIScene) {
+    app?.activateSchedule()
+  }
+
+  func sceneDidEnterBackground(_ scene: UIScene) {
+    app?.dismissMascotLaunchAnimation()
+  }
+}
+
 @main
 @objc class AppDelegate: FlutterAppDelegate {
   private var widgetDataChannel: FlutterMethodChannel?
@@ -236,8 +263,29 @@ import EventKit
     if let url = launchOptions?[.url] as? URL, url.scheme == "ncs", url.host == "schedule" {
       pendingWidgetTarget = url.absoluteString
     }
-    GeneratedPluginRegistrant.register(with: self)
-    if let registrar = registrar(forPlugin: "WidgetLaunch") {
+    if widgetSharingEnabled { setupSystemTimeChangeObserver() }
+    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  fileprivate func connect(window: UIWindow, urls: Set<UIOpenURLContext>) {
+    self.window = window
+    guard let controller = window.rootViewController as? FlutterViewController else { return }
+    let needsRegistration = !controller.hasPlugin("WidgetLaunch")
+    if needsRegistration {
+      widgetBridgeReady = false
+      didReleaseFlutterFrame = false
+      mascotFlutterController = controller
+      registerChannels(controller)
+    }
+    for context in urls {
+      _ = application(UIApplication.shared, open: context.url, options: [:])
+    }
+    if needsRegistration && urls.isEmpty { showMascotLaunchAnimationIfAvailable() }
+  }
+
+  private func registerChannels(_ controller: FlutterViewController) {
+    GeneratedPluginRegistrant.register(with: controller)
+    if let registrar = controller.registrar(forPlugin: "WidgetLaunch") {
       widgetLaunchChannel = FlutterMethodChannel(name: "sanqian/widget", binaryMessenger: registrar.messenger())
       widgetLaunchChannel?.setMethodCallHandler { [weak self] call, result in
         guard let self else { result(nil); return }
@@ -249,10 +297,10 @@ import EventKit
         } else { result(FlutterMethodNotImplemented) }
       }
     }
-    if let registrar = registrar(forPlugin: "ScheduleImport") {
+    if let registrar = controller.registrar(forPlugin: "ScheduleImport") {
       ScheduleImportPlugin.register(with: registrar)
     }
-    if let registrar = registrar(forPlugin: "PersonalSettings") {
+    if let registrar = controller.registrar(forPlugin: "PersonalSettings") {
       settingsChannel = FlutterMethodChannel(
         name: "sanqian/settings", binaryMessenger: registrar.messenger()
       )
@@ -286,7 +334,7 @@ import EventKit
         }
       }
     }
-    if let registrar = registrar(forPlugin: "ScheduleNavigation") {
+    if let registrar = controller.registrar(forPlugin: "ScheduleNavigation") {
       registrar.register(
         ScheduleTabBarFactory(messenger: registrar.messenger()),
         withId: "chaoxi/schedule_tab_bar"
@@ -305,16 +353,11 @@ import EventKit
 
     // Set up widget data method channel
     setupWidgetDataChannel()
-    if widgetSharingEnabled { setupSystemTimeChangeObserver() }
-
-    let didFinishLaunching = super.application(application, didFinishLaunchingWithOptions: launchOptions)
-    setupMascotSplashChannel()
-    showMascotLaunchAnimationIfAvailable()
-    return didFinishLaunching
+    setupMascotSplashChannel(controller)
   }
 
-  private func setupMascotSplashChannel() {
-    guard let registrar = registrar(forPlugin: "MascotSplash") else { return }
+  private func setupMascotSplashChannel(_ controller: FlutterViewController) {
+    guard let registrar = controller.registrar(forPlugin: "MascotSplash") else { return }
     let channel = FlutterMethodChannel(
       name: "sanqian/mascot_splash", binaryMessenger: registrar.messenger()
     )
@@ -329,21 +372,21 @@ import EventKit
     }
   }
 
-  override func applicationDidBecomeActive(_ application: UIApplication) {
-    super.applicationDidBecomeActive(application)
+  fileprivate func activateSchedule() {
     NSLog("[MascotSplash] didBecomeActive")
     // Hand Flutter a frame now so iOS can drop the white launch card.
     releaseFlutterFrame()
     mascotSplashOverlay?.noteBecameVisible()
   }
 
-  override func applicationDidEnterBackground(_ application: UIApplication) {
-    dismissMascotLaunchAnimation()
-    super.applicationDidEnterBackground(application)
-  }
-
   private func showMascotLaunchAnimationIfAvailable() {
     guard mascotSplashWindow == nil, let appWindow = window else { return }
+    let preferences = UserDefaults.standard
+    guard pendingWidgetTarget == nil, !UIAccessibility.isReduceMotionEnabled,
+          preferences.object(forKey: "flutter.showLaunchAnimation") as? Bool != false else {
+      releaseFlutterFrame()
+      return
+    }
     let flutterAssets = Bundle.main.bundleURL
       .appendingPathComponent("Frameworks/App.framework/flutter_assets", isDirectory: true)
     let videoURL = flutterAssets.appendingPathComponent("res/mascot/cold-start-splash.mp4")
@@ -353,8 +396,7 @@ import EventKit
     }
 
     appWindow.backgroundColor = .white
-    if let flutterController = appWindow.rootViewController as? FlutterViewController {
-      mascotFlutterController = flutterController
+    if let flutterController = mascotFlutterController {
       flutterController.isViewOpaque = false
       flutterController.view.backgroundColor = .white
     }
@@ -376,9 +418,10 @@ import EventKit
     let item = AVPlayerItem(url: videoURL)
     item.preferredForwardBufferDuration = 0
     let player = AVPlayer(playerItem: item)
-    player.volume = 1
+    let sound = preferences.object(forKey: "flutter.playLaunchSound") as? Bool ?? true
+    player.isMuted = !sound
     player.automaticallyWaitsToMinimizeStalling = false
-    activateMascotSplashAudio()
+    if sound { activateMascotSplashAudio() }
     mascotSplashPlayer = player
     // Buffer under the poster. The poster itself stays 0.5s after it is visible.
     requestMascotLaunchPlayback()
@@ -452,12 +495,11 @@ import EventKit
     dismissMascotLaunchAnimation()
   }
 
-  /// The clip has its own soundtrack. Playback category makes that audible
-  /// during the short launch window, including when the ringer switch is off.
+  /// The optional soundtrack respects silent mode and other apps' audio.
   private func activateMascotSplashAudio() {
     let session = AVAudioSession.sharedInstance()
     do {
-      try session.setCategory(.playback, mode: .moviePlayback)
+      try session.setCategory(.ambient)
       try session.setActive(true)
     } catch {
       NSLog("[MascotSplash] Audio session failed: %@", error.localizedDescription)
@@ -498,7 +540,7 @@ import EventKit
     }
   }
 
-  private func dismissMascotLaunchAnimation() {
+  fileprivate func dismissMascotLaunchAnimation() {
     releaseFlutterFrame()
     guard mascotSplashOverlay != nil || mascotSplashPlayer != nil || mascotSplashPosterHost != nil else { return }
     mascotSplashTimeout?.cancel()
@@ -510,7 +552,7 @@ import EventKit
       mascotSplashEndObserver = nil
     }
     mascotSplashPlayer?.pause()
-    deactivateMascotSplashAudio()
+    if mascotSplashPlayer?.isMuted == false { deactivateMascotSplashAudio() }
     mascotSplashOverlay?.removeFromSuperview()
     mascotSplashOverlay = nil
     mascotSplashPlayer = nil
@@ -735,84 +777,28 @@ import EventKit
   }
 
   private func handleSendWidgetData(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
-    print("📱 [AppDelegate] ========== Widget Data Request ==========")
-
     guard let args = call.arguments as? [String: Any] else {
-      print("❌ [AppDelegate] Invalid arguments type")
       result(FlutterError(code: "INVALID_ARGUMENTS", message: "Invalid arguments", details: nil))
       return
     }
-
-    print("✅ [AppDelegate] Received arguments with keys: \(args.keys)")
-    print("📊 [AppDelegate] Timestamp: \(args["timestamp"] ?? "N/A")")
-    print("📊 [AppDelegate] Platform: \(args["platform"] ?? "N/A")")
-
-    // Extract the actual widget data from the 'data' field
     guard let widgetData = args["data"] as? [String: Any] else {
-      print("❌ [AppDelegate] Missing 'data' field in arguments")
       result(FlutterError(code: "INVALID_DATA", message: "Missing 'data' field", details: nil))
       return
     }
-
-    print("✅ [AppDelegate] Widget data extracted successfully")
-    print("📊 [AppDelegate] Widget data keys: \(widgetData.keys)")
-
-    // Log key data fields
-    if let todayCourses = widgetData["todayCourses"] as? [[String: Any]] {
-      print("📚 [AppDelegate] Today's courses count: \(todayCourses.count)")
-    }
-    if let currentCourse = widgetData["currentCourse"] as? [String: Any],
-       let courseName = currentCourse["name"] as? String {
-      print("📖 [AppDelegate] Current course: \(courseName)")
-    }
-    if let nextCourse = widgetData["nextCourse"] as? [String: Any],
-       let courseName = nextCourse["name"] as? String {
-      print("📖 [AppDelegate] Next course: \(courseName)")
-    }
-
-    // Save to UserDefaults (App Group)
-    print("🔐 [AppDelegate] Attempting to access App Group: \(kAppGroupIdentifier)")
-
-    if let appGroup = UserDefaults(suiteName: kAppGroupIdentifier) {
-      print("✅ [AppDelegate] App Group accessed successfully")
-
-      do {
-        let jsonData = try JSONSerialization.data(withJSONObject: widgetData, options: [])
-        let dataSize = jsonData.count
-        print("📦 [AppDelegate] JSON serialized successfully, size: \(dataSize) bytes")
-
-        appGroup.set(jsonData, forKey: "widget_data")
-        appGroup.set(Date(), forKey: "last_update_time")
-
-        let syncSuccess = appGroup.synchronize()
-        print("💾 [AppDelegate] UserDefaults synchronize: \(syncSuccess ? "✅ Success" : "⚠️ Failed")")
-
-        // Verify data was saved
-        if let savedData = appGroup.data(forKey: "widget_data") {
-          print("✅ [AppDelegate] Data verified in UserDefaults: \(savedData.count) bytes")
-        } else {
-          print("⚠️ [AppDelegate] Warning: Could not verify saved data")
-        }
-
-        // Trigger widget refresh immediately
-        if #available(iOS 14.0, *) {
-          WidgetCenter.shared.reloadAllTimelines()
-          print("🔄 [AppDelegate] Widget refresh triggered via WidgetCenter")
-        } else {
-          print("⚠️ [AppDelegate] WidgetKit not available (iOS < 14)")
-        }
-
-        print("✅ [AppDelegate] ========== Widget Data Saved Successfully ==========")
-        result(true)
-      } catch {
-        print("❌ [AppDelegate] JSON serialization failed: \(error)")
-        print("❌ [AppDelegate] Error details: \(error.localizedDescription)")
-        result(FlutterError(code: "SAVE_ERROR", message: error.localizedDescription, details: nil))
-      }
-    } else {
-      print("❌ [AppDelegate] Failed to access App Group: \(kAppGroupIdentifier)")
-      print("⚠️ [AppDelegate] Make sure App Groups capability is enabled")
+    guard let appGroup = UserDefaults(suiteName: kAppGroupIdentifier) else {
       result(FlutterError(code: "APP_GROUP_ERROR", message: "Failed to access App Group", details: nil))
+      return
+    }
+    do {
+      let jsonData = try JSONSerialization.data(withJSONObject: widgetData)
+      appGroup.set(jsonData, forKey: "widget_data")
+      appGroup.set(Date(), forKey: "last_update_time")
+      if #available(iOS 14.0, *) {
+        WidgetCenter.shared.reloadAllTimelines()
+      }
+      result(true)
+    } catch {
+      result(FlutterError(code: "SAVE_ERROR", message: error.localizedDescription, details: nil))
     }
   }
 
@@ -924,10 +910,6 @@ import EventKit
     // Check if data exists
     guard let jsonData = appGroup.data(forKey: "widget_data") else {
       print("❌ [AppDelegate] No data found in App Group")
-      print("🔍 [AppDelegate] Available keys:")
-      for (key, _) in appGroup.dictionaryRepresentation() {
-        print("   - \(key)")
-      }
       result(FlutterError(code: "NO_DATA", message: "No widget_data found", details: nil))
       return
     }
@@ -958,8 +940,6 @@ import EventKit
 
   // Handle Deep Links (URL Scheme)
   override func application(_ application: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey : Any] = [:]) -> Bool {
-    print("🔗 [AppDelegate] Received URL: \(url.absoluteString)")
-
     // Handle ncs:// scheme
     if url.scheme == "ncs" {
       handleDeepLink(url)
@@ -977,10 +957,10 @@ import EventKit
     }
 
     let path = components.host ?? ""
-    print("🔗 [AppDelegate] Deep link path: \(path)")
 
     switch path {
     case "schedule":
+      dismissMascotLaunchAnimation()
       if widgetBridgeReady {
         widgetLaunchChannel?.invokeMethod("openSchedule", arguments: url.absoluteString)
       } else {
@@ -991,7 +971,7 @@ import EventKit
     case "course":
       handleCourseDeepLink(url: url)
     default:
-      print("⚠️ [AppDelegate] Unknown deep link path: \(path)")
+      break
     }
   }
 
@@ -1004,7 +984,6 @@ import EventKit
       return
     }
 
-    print("✅ [AppDelegate] User arrived for course: \(courseId)")
     
     // 记录已到达的课程
     let defaults = UserDefaults(suiteName: kAppGroupIdentifier)
@@ -1034,19 +1013,17 @@ import EventKit
     defaults?.set(Date(), forKey: "liveActivityEndRequestTime")
     defaults?.synchronize()
 
-    print("🛑 [AppDelegate] Requested to end Live Activity for course: \(courseId)")
   }
 
   /// 处理课程详情链接（预留）
   /// URL format: ncs://course/{courseId}
   private func handleCourseDeepLink(url: URL) {
     let pathComponents = url.pathComponents.filter { $0 != "/" }
-    guard let courseId = pathComponents.first else {
+    guard !pathComponents.isEmpty else {
       print("❌ [AppDelegate] No course ID in course deep link")
       return
     }
 
-    print("ℹ️ [AppDelegate] Course detail request: \(courseId)")
     // 可以在这里打开课程详情页面（如果需要的话）
   }
 

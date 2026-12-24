@@ -6,11 +6,15 @@ import 'package:video_player/video_player.dart';
 class ColdStartMascotSplash extends StatefulWidget {
   final Widget child;
   final VoidCallback? onNativeSplashReady;
+  final bool enabled;
+  final bool sound;
 
   const ColdStartMascotSplash({
     super.key,
     required this.child,
     this.onNativeSplashReady,
+    this.enabled = true,
+    this.sound = true,
   });
 
   @override
@@ -23,7 +27,7 @@ class _ColdStartMascotSplashState extends State<ColdStartMascotSplash>
   static const _posterAsset = 'res/mascot/cold-start-splash-poster.png';
   static const _posterHold = Duration(milliseconds: 500);
 
-  late final VideoPlayerController _videoController;
+  VideoPlayerController? _videoController;
 
   Timer? _finishTimer;
   Timer? _posterHoldTimer;
@@ -44,11 +48,10 @@ class _ColdStartMascotSplashState extends State<ColdStartMascotSplash>
     WidgetsBinding.instance.addObserver(this);
     _hasBeenResumed =
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-    _videoController = VideoPlayerController.asset(_videoAsset);
-    unawaited(_initializeVideo());
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_showSplash) return;
+      if (!mounted) return;
       _removeNativeSplash();
+      if (!_showSplash) return;
       _posterHoldTimer = Timer(_posterHold, () {
         _posterHoldElapsed = true;
         _revealVideoIfReady();
@@ -56,12 +59,13 @@ class _ColdStartMascotSplashState extends State<ColdStartMascotSplash>
     });
   }
 
-  Future<void> _initializeVideo() async {
+  Future<void> _initializeVideo(VideoPlayerController controller) async {
     try {
-      await _videoController.initialize();
-      await _videoController.setLooping(false);
-      _videoController.addListener(_onVideoValueChanged);
+      await controller.initialize().timeout(const Duration(seconds: 4));
       if (!mounted || !_showSplash) return;
+      await controller.setVolume(widget.sound ? 1 : 0);
+      if (!mounted || !_showSplash) return;
+      controller.addListener(_onVideoValueChanged);
 
       setState(() => _videoReady = true);
       _revealVideoIfReady();
@@ -72,13 +76,16 @@ class _ColdStartMascotSplashState extends State<ColdStartMascotSplash>
 
   Future<void> _startVideoPlayback() async {
     try {
-      final playback = _videoController.play();
+      final controller = _videoController!;
+      final playback = controller.play();
       _playbackStarted = true;
-      final duration = _videoController.value.duration;
+      final duration = controller.value.duration;
       if (duration > Duration.zero) {
         _finishTimer = Timer(duration + const Duration(milliseconds: 300), () {
           if (mounted) _finishAnimation();
         });
+      } else {
+        _finishTimer = Timer(const Duration(seconds: 4), _dismiss);
       }
       _removeNativeSplash();
       await playback;
@@ -106,16 +113,35 @@ class _ColdStartMascotSplashState extends State<ColdStartMascotSplash>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _dismiss();
-      });
+    if (!widget.enabled || MediaQuery.disableAnimationsOf(context)) {
+      _showSplash = false;
+      _stopVideo();
+    } else if (_showSplash && _videoController == null) {
+      final controller = VideoPlayerController.asset(
+        _videoAsset,
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+      );
+      _videoController = controller;
+      unawaited(_initializeVideo(controller));
+    }
+  }
+
+  @override
+  void didUpdateWidget(ColdStartMascotSplash oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled && _showSplash) {
+      _showSplash = false;
+      _stopVideo();
     }
   }
 
   void _onVideoValueChanged() {
     if (!_showSplash || !_playbackStarted || _playbackFinished) return;
-    final value = _videoController.value;
+    final value = _videoController!.value;
+    if (value.hasError) {
+      _onAnimationError(value.errorDescription ?? 'Video error', null);
+      return;
+    }
     if (!value.isInitialized || value.isBuffering) return;
 
     final duration = value.duration;
@@ -129,20 +155,16 @@ class _ColdStartMascotSplashState extends State<ColdStartMascotSplash>
   }
 
   void _onAnimationError(Object error, StackTrace? stackTrace) {
-    if (_animationFailed) return;
+    if (_animationFailed || !mounted || !_showSplash) return;
     _animationFailed = true;
     debugPrint('Unable to play cold-start splash animation: $error');
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _dismiss();
     });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  void _finishAnimation() {
-    _finishTimer?.cancel();
-    _videoController.pause();
-    if (_showSplash && mounted) setState(() => _showSplash = false);
-    _removeNativeSplash();
-  }
+  void _finishAnimation() => _dismiss();
 
   void _removeNativeSplash() {
     if (_nativeSplashRemoved) return;
@@ -150,13 +172,21 @@ class _ColdStartMascotSplashState extends State<ColdStartMascotSplash>
     widget.onNativeSplashReady?.call();
   }
 
-  void _dismiss() {
+  void _stopVideo() {
     _posterHoldTimer?.cancel();
     _finishTimer?.cancel();
-    _videoController.pause();
+    final controller = _videoController;
+    _videoController = null;
+    if (controller == null) return;
+    controller.removeListener(_onVideoValueChanged);
+    unawaited(controller.dispose().catchError((Object _) {}));
+  }
+
+  void _dismiss() {
+    if (!mounted || !_showSplash) return;
     _removeNativeSplash();
-    if (!_showSplash) return;
     setState(() => _showSplash = false);
+    _stopVideo();
   }
 
   @override
@@ -167,7 +197,6 @@ class _ColdStartMascotSplashState extends State<ColdStartMascotSplash>
     }
 
     if (_hasBeenResumed &&
-        _playbackStarted &&
         (state == AppLifecycleState.hidden ||
             state == AppLifecycleState.paused ||
             state == AppLifecycleState.detached)) {
@@ -178,10 +207,7 @@ class _ColdStartMascotSplashState extends State<ColdStartMascotSplash>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _posterHoldTimer?.cancel();
-    _finishTimer?.cancel();
-    _videoController.removeListener(_onVideoValueChanged);
-    _videoController.dispose();
+    _stopVideo();
     super.dispose();
   }
 
@@ -200,7 +226,7 @@ class _ColdStartMascotSplashState extends State<ColdStartMascotSplash>
 
   Widget _video() => _square(
     VideoPlayer(
-      _videoController,
+      _videoController!,
       key: const ValueKey('cold-start-mascot-video'),
     ),
   );
@@ -210,7 +236,7 @@ class _ColdStartMascotSplashState extends State<ColdStartMascotSplash>
     return Stack(
       fit: StackFit.expand,
       children: [
-        widget.child,
+        ExcludeSemantics(excluding: _showSplash, child: widget.child),
         if (_showSplash)
           Positioned.fill(
             key: const ValueKey('cold-start-mascot-splash'),

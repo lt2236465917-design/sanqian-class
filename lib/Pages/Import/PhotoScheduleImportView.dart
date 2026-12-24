@@ -25,6 +25,8 @@ class _PhotoScheduleImportViewState extends State<PhotoScheduleImportView> {
   List<XFile> _images = [];
   final Map<String, ({int width, int height})> _dimensions = {};
   bool _checkingImages = false;
+  bool _picking = false;
+  bool get _locked => _busy || _picking;
   int _selectionTicket = 0;
 
   String? get _qualityHint {
@@ -49,6 +51,7 @@ class _PhotoScheduleImportViewState extends State<PhotoScheduleImportView> {
       ui.ImmutableBuffer? buffer;
       ui.ImageDescriptor? descriptor;
       try {
+        if (!mounted) break;
         if (!File(image.path).existsSync()) continue;
         buffer = await ui.ImmutableBuffer.fromFilePath(image.path);
         descriptor = await ui.ImageDescriptor.encoded(buffer);
@@ -103,41 +106,65 @@ class _PhotoScheduleImportViewState extends State<PhotoScheduleImportView> {
       ) ??
       false;
 
-  Future<void> _pick() async {
+  Future<void> _pick({bool append = false}) async {
+    if (_locked) return;
     final ticket = ++_selectionTicket;
+    setState(() => _picking = true);
     try {
-      final images = await ImagePicker().pickMultiImage();
-      if (!mounted || images.isEmpty) return;
-      if (images.length > 20) {
-        setState(() => _error = '每次最多选择 20 张课表图片');
+      final picked = await ImagePicker().pickMultiImage();
+      if (!mounted || ticket != _selectionTicket || picked.isEmpty) return;
+      final keep = append ? _images : const <XFile>[];
+      final paths = keep.map((image) => image.path).toSet();
+      final added = picked.where((file) => paths.add(file.path)).toList();
+      if (added.isEmpty) {
+        setState(() => _error = '这些图片已经选过了，已保留原来的选择。');
+        return;
+      }
+      if (keep.length + added.length > 20) {
+        setState(
+          () => _error = append
+              ? '还可添加 ${20 - keep.length} 张，已选图片保留。'
+              : '每次最多选择 20 张课表图片',
+        );
         return;
       }
       setState(() => _checkingImages = true);
-      final sizes = await _inspectImages(images);
+      final sizes = await _inspectImages(added);
       if (!mounted || ticket != _selectionTicket) return;
-      if (_imageScrollController.hasClients) {
+      if (!append && _imageScrollController.hasClients) {
         _imageScrollController.jumpTo(0);
       }
       setState(() {
-        _images = images;
-        _dimensions
-          ..clear()
-          ..addAll(sizes);
-        _checkingImages = false;
+        _images = [...keep, ...added];
+        if (!append) _dimensions.clear();
+        _dimensions.addAll(sizes);
         _error = '';
       });
+      if (append) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _imageScrollController.hasClients) {
+            _imageScrollController.jumpTo(
+              _imageScrollController.position.maxScrollExtent,
+            );
+          }
+        });
+      }
     } catch (e) {
-      if (mounted) {
+      if (mounted && ticket == _selectionTicket) {
+        setState(() => _error = _message(e));
+      }
+    } finally {
+      if (mounted && ticket == _selectionTicket) {
         setState(() {
+          _picking = false;
           _checkingImages = false;
-          _error = _message(e);
         });
       }
     }
   }
 
   Future<void> _recognize() async {
-    if (_busy || _checkingImages || _images.isEmpty) return;
+    if (_locked || _images.isEmpty) return;
     final ticket = ++_ticket;
     setState(() {
       _busy = true;
@@ -160,6 +187,7 @@ class _PhotoScheduleImportViewState extends State<PhotoScheduleImportView> {
         context: context,
         builder: (c) => AlertDialog(
           title: const Text('使用 DeepSeek 识别'),
+          scrollable: true,
           content: Text(
             [
               if (_qualityHint != null) _qualityHint!,
@@ -288,8 +316,8 @@ class _PhotoScheduleImportViewState extends State<PhotoScheduleImportView> {
               ),
               title: Text(_images.isEmpty ? '选择课表图片' : '重新选择课表图片'),
               trailing: const Icon(Icons.chevron_right_rounded, size: 20),
-              enabled: !_busy && !_checkingImages,
-              onTap: _busy || _checkingImages ? null : _pick,
+              enabled: !_locked,
+              onTap: _locked ? null : () => _pick(),
             ),
           ),
           const SizedBox(height: 16),
@@ -308,6 +336,14 @@ class _PhotoScheduleImportViewState extends State<PhotoScheduleImportView> {
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),
+              if (_images.isNotEmpty)
+                TextButton.icon(
+                  onPressed: _locked || _images.length >= 20
+                      ? null
+                      : () => _pick(append: true),
+                  icon: const Icon(Icons.add_photo_alternate_outlined),
+                  label: const Text('继续添加'),
+                ),
             ],
           ),
           if (_checkingImages) const Text('正在读取图片尺寸…'),
@@ -347,10 +383,10 @@ class _PhotoScheduleImportViewState extends State<PhotoScheduleImportView> {
                         children: [
                           Semantics(
                             button: true,
-                            enabled: !_busy,
+                            enabled: !_locked,
                             label: '查看第 ${i + 1} 张课表原图',
                             child: InkWell(
-                              onTap: _busy ? null : () => _previewImage(i),
+                              onTap: _locked ? null : () => _previewImage(i),
                               child: ExcludeSemantics(
                                 child: Image.file(
                                   File(_images[i].path),
@@ -401,9 +437,14 @@ class _PhotoScheduleImportViewState extends State<PhotoScheduleImportView> {
                             right: 0,
                             child: IconButton.filledTonal(
                               tooltip: '移除第 ${i + 1} 张',
-                              onPressed: _busy
+                              onPressed: _locked
                                   ? null
-                                  : () => setState(() => _images.removeAt(i)),
+                                  : () => setState(() {
+                                      _dimensions.remove(
+                                        _images.removeAt(i).path,
+                                      );
+                                      _error = '';
+                                    }),
                               icon: const Icon(Icons.close, size: 18),
                             ),
                           ),
@@ -422,7 +463,7 @@ class _PhotoScheduleImportViewState extends State<PhotoScheduleImportView> {
             child: Text('识别前请确认图片属于同一份课表。确认发送后，所选图片会发送到 DeepSeek，可能消耗账户余额。'),
           ),
           TextButton(
-            onPressed: _busy ? null : _openSettings,
+            onPressed: _locked ? null : _openSettings,
             child: const Text('DeepSeek 设置'),
           ),
           if (_recognizing) const RecognitionProgress(),
@@ -446,9 +487,7 @@ class _PhotoScheduleImportViewState extends State<PhotoScheduleImportView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             FilledButton(
-              onPressed: _busy || _checkingImages || _images.isEmpty
-                  ? null
-                  : _recognize,
+              onPressed: _locked || _images.isEmpty ? null : _recognize,
               child: Text(_recognizing ? 'AI 正在识别…' : 'AI 识别课表'),
             ),
             if (_recognizing)

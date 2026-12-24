@@ -26,10 +26,10 @@ class HexColor extends Color {
 }
 
 class ColorPool {
-  static checkColorPool() async {
+  static Future<void> checkColorPool() async {
     SharedPreferences sp = await SharedPreferences.getInstance();
     String? colorPool = sp.getString("colorPool");
-    if (colorPool == null) shuffleColorPool();
+    if (colorPool == null) await shuffleColorPool();
   }
 
   static Future<List> getColorPool() async {
@@ -40,11 +40,11 @@ class ColorPool {
     return colorPool;
   }
 
-  static shuffleColorPool() async {
+  static Future<void> shuffleColorPool() async {
     List<int> colorPool = List<int>.generate(colorList.length, (i) => i);
     colorPool.shuffle();
     SharedPreferences sp = await SharedPreferences.getInstance();
-    sp.setString('colorPool', colorPool.toString());
+    await sp.setString('colorPool', colorPool.toString());
   }
 }
 

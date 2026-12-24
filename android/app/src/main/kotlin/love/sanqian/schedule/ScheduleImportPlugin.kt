@@ -36,6 +36,7 @@ class ScheduleImportPlugin :
     private var activityBinding: ActivityPluginBinding? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
+    private val calendarExecutor = Executors.newSingleThreadExecutor()
     private val busy = AtomicBoolean(false)
     private val cancelled = AtomicBoolean(false)
     private val generation = java.util.concurrent.atomic.AtomicInteger(0)
@@ -54,6 +55,7 @@ class ScheduleImportPlugin :
         abandonPending("插件已卸载")
         if (this::channel.isInitialized) channel.setMethodCallHandler(null)
         appContext = null
+        calendarExecutor.shutdownNow()
         executor.shutdownNow()
     }
 
@@ -95,6 +97,23 @@ class ScheduleImportPlugin :
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         try {
             when (call.method) {
+                "calendarEvents", "updateCalendarExport" -> {
+                    val resolver = checkNotNull(appContext).contentResolver
+                    calendarExecutor.execute {
+                        try {
+                            val value: Any = if (call.method == "updateCalendarExport") {
+                                ScheduleCalendarStore.updateExport(resolver, call)
+                            } else {
+                                ScheduleCalendarStore.read(resolver, call)
+                            }
+                            mainHandler.post { if (appContext != null) result.success(value) }
+                        } catch (_: Exception) {
+                            mainHandler.post {
+                                if (appContext != null) result.error("calendar_access", "无法访问系统日历", null)
+                            }
+                        }
+                    }
+                }
                 "hasAPIKey" -> result.success(store.hasDeepSeekAPIKey())
                 "apiKeyPreview" -> result.success(store.apiKeyPreview())
                 "saveAPIKey" -> {

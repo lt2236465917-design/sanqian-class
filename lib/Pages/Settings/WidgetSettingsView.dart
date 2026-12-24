@@ -84,7 +84,7 @@ class _WidgetSettingsViewState extends State<WidgetSettingsView> {
             const ScheduleSection('添加到桌面'),
             ScheduleNotice(
               ios
-                  ? 'iOS 17 及以上：长按桌面空白处 → 编辑 → 添加小组件。搜索“三千上课”可添加小、中、大尺寸；“课程表”使用同样的桌面布局，并保留锁屏组件。临近上课时，锁屏和灵动岛会显示倒计时。'
+                  ? 'iOS 17 及以上：长按桌面空白处，选择“编辑”或点按“+”，添加小组件。搜索“三千上课”，可选择小、中、大三种桌面尺寸。'
                   : '长按桌面空白处 → 小组件，找到“三千上课”，添加后拖动边框，可调整为小尺寸、中尺寸或大尺寸。不同启动器的操作名称可能不同。',
             ),
             const ScheduleSection('与当前课表同步'),

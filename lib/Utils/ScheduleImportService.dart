@@ -1,11 +1,14 @@
 import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
+import '../Models/CourseTableModel.dart';
 import '../Models/Db/DbHelper.dart';
 import '../Models/ScheduleImportDraft.dart';
 import '../Resources/Constant.dart';
+import 'ClassTimeUtil.dart';
 
 class ScheduleImportDiff {
   final List<String> added, changed, unchanged, pending, conflicts, removed;
+  final List<String> conflictCourseNames;
 
   /// Rows contain name, identity, current/incoming imported fields and status.
   final List<Map<String, dynamic>> details;
@@ -20,6 +23,7 @@ class ScheduleImportDiff {
     this.unchanged = const [],
     this.pending = const [],
     this.conflicts = const [],
+    this.conflictCourseNames = const [],
     this.removed = const [],
     this.details = const [],
     this.reviewToken,
@@ -367,12 +371,25 @@ class ScheduleImportService {
           initialPeriods.isEmpty ||
           initialPeriods.every((period) => period['import_time_kind'] != null);
     }
-    // Add evidence-based slots without moving or replacing user-defined slots.
-    // Source section numbers are not indices into an automatically built axis.
-    final slots = (data['class_time_list'] as List? ?? const [])
-        .map(_map)
-        .toList();
-    final managed = data['import_periods_managed'] == true || slots.isEmpty;
+    final current = table == null
+        ? <Map<String, dynamic>>[]
+        : await txn.query(
+            'Course',
+            where: 'tableid = ?',
+            whereArgs: [table['id']],
+          );
+    // Preserve the default indices used by existing rows, without adding
+    // blank periods to an empty table or guessing the source's clock times.
+    final needsAxis =
+        data['class_time_list'] != null ||
+        current.any((row) => (row['start_time'] as int? ?? 0) > 0);
+    final slots = needsAxis
+        ? CourseTable.periodsFrom(data).map(_map).toList()
+        : <Map<String, dynamic>>[];
+    final managed =
+        data['class_time_list'] == null ||
+        data['import_periods_managed'] == true ||
+        slots.isEmpty;
     if (managed) data['import_periods_managed'] = true;
     if (managed) {
       for (final p in periodsFor(draft.courses).where(
@@ -456,25 +473,24 @@ class ScheduleImportService {
       }
       data['semester_start_monday'] = _date(draft.firstWeekMonday!);
     }
-    final current = table == null
-        ? <Map<String, dynamic>>[]
-        : await txn.query(
-            'Course',
-            where: 'tableid = ?',
-            whereArgs: [table['id']],
-          );
-    final snapshots = <String, Map<String, dynamic>>{};
+    final previousSnapshots = <String, Map<String, dynamic>>{};
     for (final item in (data[snapshotKey] as List? ?? const [])) {
       final snapshot = _map(item);
-      snapshots[_snapshotKey(snapshot)] = snapshot;
+      previousSnapshots[_snapshotKey(snapshot)] = snapshot;
     }
+    // Compare every row with the same pre-import baseline, even after a
+    // different meeting of this course has already received a new teacher.
+    final snapshots = Map.of(previousSnapshots);
     final tombstones = (data['import_tombstones'] as List? ?? const [])
         .map((e) => e.toString())
         .toSet();
-    final currentIds = current.map((r) => r['id']).toSet();
-    for (final entry in snapshots.entries) {
+    final sourceRemovals = (data['import_source_removals'] as List? ?? const [])
+        .map((e) => e.toString())
+        .toSet();
+    final currentById = {for (final row in current) row['id']: row};
+    for (final entry in previousSnapshots.entries) {
       if (entry.value['row_id'] != null &&
-          !currentIds.contains(entry.value['row_id'])) {
+          !currentById.containsKey(entry.value['row_id'])) {
         tombstones.add(entry.key);
       }
     }
@@ -490,6 +506,13 @@ class ScheduleImportService {
         incoming[key] = row;
       }
     }
+    final legacyKeys = {
+      for (final entry in incoming.entries) entry.key: _legacyKey(entry.value),
+    };
+    final representedKeys = {
+      ...incoming.keys,
+      ...legacyKeys.values.whereType<String>(),
+    };
     if (legacyBindings.values.toSet().length != legacyBindings.length) {
       throw StateError('legacy_binding_duplicate_target');
     }
@@ -500,7 +523,7 @@ class ScheduleImportService {
       if (!incoming.containsKey(binding.key) ||
           candidates.length != 1 ||
           (tombstones.contains(binding.key) ||
-              tombstones.contains(_legacyKey(incoming[binding.key]!)))) {
+              tombstones.contains(legacyKeys[binding.key]))) {
         throw StateError('legacy_binding_invalid_target');
       }
       if (_rowMeta(candidates.single).isNotEmpty ||
@@ -515,28 +538,59 @@ class ScheduleImportService {
         removed = <String>[],
         unchanged = <String>[];
     final pending = <String>[], conflicts = <String>[];
+    final conflictCourseNames = <String>{};
+    final blockedReplacements = <String, String>{};
+    void recordConflict(String key, String reason, Map<String, dynamic> row) {
+      conflicts.add('$key:$reason');
+      final name = row['name']?.toString().trim() ?? '';
+      if (name.isNotEmpty) conflictCourseNames.add(name);
+    }
+
     final inserts = <Map<String, dynamic>>[],
         updates = <_Update>[],
         deletes = <int>[];
     var preserved = 0;
+    void preserveDeletion(String key, String identity) {
+      preserved++;
+      // A continuously listed, manually deleted meeting is unrelated to
+      // changes in the other meetings. Older tombstones without a snapshot
+      // and returning deleted meetings may instead be a blocked replacement.
+      if (previousSnapshots.containsKey(key) && !sourceRemovals.contains(key)) {
+        return;
+      }
+      if (previousSnapshots.entries.any(
+        (entry) =>
+            entry.value['identity'] == identity &&
+            !tombstones.contains(entry.key) &&
+            !representedKeys.contains(entry.key),
+      )) {
+        blockedReplacements[identity] = 'protected_deletion';
+      } else {
+        sourceRemovals.remove(key);
+      }
+    }
+
     final boundKeys = <String>{};
     final claimedLegacy = legacyBindings.values.toSet();
     for (final entry in incoming.entries) {
       final key = entry.key,
           row = entry.value,
           identity = _identity(entry.value);
-      if (_rowMeta(row)['pending_reason'] != null) pending.add(key);
+      final isPending = _rowMeta(row)['pending_reason'] != null;
+      if (isPending) pending.add(key);
       if (tombstones.contains(key)) {
-        preserved++;
+        preserveDeletion(key, identity);
         continue;
       }
-      final legacyKey = _legacyKey(row);
+      final legacyKey = legacyKeys[key];
       if (legacyKey != null && tombstones.contains(legacyKey)) {
         // Old keys did not distinguish named sessions or unresolved quotes.
         // Preserve deletion intent when the old data cannot identify which
         // of the new, more precise arrangements the user removed.
-        preserved++;
-        conflicts.add('$key:legacy_deleted_arrangement');
+        preserveDeletion(legacyKey, identity);
+        if (legacyKeys.values.where((k) => k == legacyKey).length > 1) {
+          recordConflict(key, 'legacy_deleted_arrangement', row);
+        }
         continue;
       }
       final explicitLegacyId = legacyBindings[key];
@@ -559,7 +613,7 @@ class ScheduleImportService {
         boundKeys.add(key);
         continue;
       }
-      final snapshot = snapshots[key];
+      final snapshot = previousSnapshots[key];
       final matches = current
           .where(
             (r) =>
@@ -567,16 +621,18 @@ class ScheduleImportService {
           )
           .toList();
       if (matches.length > 1) {
-        conflicts.add('$key:ambiguous_rows');
+        recordConflict(key, 'ambiguous_rows', row);
+        blockedReplacements[identity] = 'replacement_unresolved';
         continue;
       }
       if (matches.isNotEmpty) {
-        boundKeys.add(key);
         final existing = matches.single;
         if (snapshot == null) {
-          conflicts.add('$key:missing_source_snapshot');
+          recordConflict(key, 'missing_source_snapshot', row);
+          blockedReplacements[identity] = 'replacement_unresolved';
           continue;
         }
+        boundKeys.add(key);
         final oldFields = _map(snapshot['fields']);
         if (_equal(oldFields, _fields(row))) {
           final nextData = jsonEncode({
@@ -597,7 +653,7 @@ class ScheduleImportService {
           } else {
             values[field] = existing[field];
             if (!_equal(existing[field], row[field])) {
-              conflicts.add('$key:local_$field');
+              recordConflict(key, 'local_$field', row);
             }
           }
         }
@@ -643,25 +699,40 @@ class ScheduleImportService {
             (!course.hasStableIdentity || _rowMeta(r).isEmpty),
       );
       if (legacy.length > 1 || ambiguous) {
-        conflicts.add('$key:ambiguous_identity');
+        recordConflict(key, 'ambiguous_identity', row);
+        blockedReplacements[identity] = 'replacement_unresolved';
         continue;
       }
-      final previousForCourse = snapshots.values
-          .where((s) => s['identity'] == identity)
+      final previousForCourse = previousSnapshots.entries
+          .where((entry) => entry.value['identity'] == identity)
           .toList();
-      final editedSourceRow = previousForCourse.any(
-        (snapshot) => current.any(
-          (existing) =>
-              existing['id'] == snapshot['row_id'] &&
-              !_equal(_fields(existing), _map(snapshot['fields'])),
-        ),
-      );
+      final editedSourceRow = previousForCourse.any((entry) {
+        final existing = currentById[entry.value['row_id']];
+        if (existing == null) return false;
+        if (!incoming.containsKey(entry.key)) {
+          return _hasLocalChanges(existing, entry.value);
+        }
+        // A note on a retained meeting cannot block another meeting's move.
+        // Do protect against duplicating a meeting already moved here locally.
+        if (isPending) return false;
+        const fields = [
+          'week_time',
+          'weeks',
+          'start_time',
+          'time_count',
+          'classroom',
+        ];
+        if (fields.any((field) => existing[field] != row[field])) return false;
+        final baseline = _map(entry.value['fields']);
+        return fields.any((field) => existing[field] != baseline[field]);
+      });
       if (editedSourceRow) {
-        conflicts.add('$key:local_edit_prevents_replacement');
+        recordConflict(key, 'local_edit_prevents_replacement', row);
+        blockedReplacements[identity] = 'replacement_unresolved';
         continue;
       }
 
-      if (previousForCourse.isNotEmpty) {
+      if (previousForCourse.isNotEmpty || sourceRemovals.contains(key)) {
         changed.add(key);
       } else {
         added.add(key);
@@ -670,37 +741,49 @@ class ScheduleImportService {
     }
     // Absent source meetings are presented as removals. Preserve edited rows,
     // and keep their incoming source snapshot for future three-way comparisons.
-    for (final entry in Map<String, Map<String, dynamic>>.from(
-      snapshots,
-    ).entries) {
-      if (incoming.containsKey(entry.key) ||
-          tombstones.contains(entry.key) ||
-          boundKeys.contains(entry.key)) {
+    for (final entry in previousSnapshots.entries) {
+      if (incoming.containsKey(entry.key) || boundKeys.contains(entry.key)) {
+        continue;
+      }
+      if (tombstones.contains(entry.key)) {
+        // Keep manual deletion protection even if the source drops the
+        // same meeting. If it returns later it may displace a current row.
+        if (!representedKeys.contains(entry.key)) {
+          sourceRemovals.add(entry.key);
+        }
         continue;
       }
       final snapshot = entry.value;
+      final row = currentById[snapshot['row_id']];
+      if (row == null) continue;
       if (snapshot['identity'].toString().startsWith('candidate:')) {
-        conflicts.add('${entry.key}:unstable_identity_prevents_removal');
+        recordConflict(entry.key, 'unstable_identity_prevents_removal', row);
         continue;
       }
-      final matches = current
-          .where((r) => r['id'] == snapshot['row_id'])
-          .toList();
-      if (matches.isEmpty) continue;
-      final row = matches.single;
-      if (!_equal(_fields(row), _map(snapshot['fields']))) {
-        conflicts.add('${entry.key}:local_edit_prevents_removal');
+      if (_hasLocalChanges(row, snapshot)) {
+        recordConflict(entry.key, 'local_edit_prevents_removal', row);
+        continue;
+      }
+      final blocked = blockedReplacements[snapshot['identity']];
+      if (blocked != null) {
+        recordConflict(entry.key, blocked, row);
         continue;
       }
       removed.add(entry.key);
       deletes.add(row['id'] as int);
       snapshots.remove(entry.key);
-      // Confirmed source removals are also durable and never reappear silently.
-      // A key-format upgrade replaces the old snapshot, not the user's
-      // arrangement. A broad old tombstone would block later valid sessions.
-      if (!incoming.values.any((row) => _legacyKey(row) == entry.key)) {
-        tombstones.add(entry.key);
+      // A later restoration by the source needs review, not a permanent veto.
+      // Key-format upgrades alone do not indicate an actual removal.
+      if (!representedKeys.contains(entry.key)) {
+        sourceRemovals.add(entry.key);
       }
+    }
+    sourceRemovals.removeAll(boundKeys);
+    sourceRemovals.removeAll(inserts.map(_key));
+    if (sourceRemovals.isEmpty) {
+      data.remove('import_source_removals');
+    } else {
+      data['import_source_removals'] = sourceRemovals.toList()..sort();
     }
     return _Plan(
       table?['id'] as int?,
@@ -731,6 +814,7 @@ class ScheduleImportService {
         unchanged: unchanged,
         pending: pending,
         conflicts: conflicts,
+        conflictCourseNames: conflictCourseNames.toList(),
         details: [
           for (final entry in incoming.entries)
             {
@@ -770,7 +854,9 @@ class ScheduleImportService {
         first + count <= periods.length &&
         periods
             .sublist(first - 1, first + count)
-            .every((p) => p['import_time_kind'] == null);
+            .every(
+              (p) => p['import_time_kind'] == null && p['manual_clock'] != true,
+            );
   }
 
   static ({int index, int count})? _sourceClockSlot(
@@ -827,7 +913,10 @@ class ScheduleImportService {
                     range[i + 1]['source_period'] &&
                 range[i]['end'] == range[i + 1]['start'],
           );
-      if (allowSpan || contiguousSource) {
+      if (contiguousSource ||
+          (allowSpan &&
+              !range.any((p) => p['manual_clock'] == true) &&
+              ClassTimeUtil.clockRange(range, 1, range.length - 1) != null)) {
         return (index: starts.single, count: ends.single - starts.single);
       }
     }
@@ -989,6 +1078,19 @@ class ScheduleImportService {
 
   static String _snapshotKey(Map<String, dynamic> snapshot) =>
       jsonEncode([snapshot['identity'], snapshot['meeting_key']]);
+  // Exams and meeting links are local-only. Do not add them to the incoming
+  // field set, but keep the row when a later import omits or replaces it.
+  static bool _hasLocalChanges(
+    Map<String, dynamic> row,
+    Map<String, dynamic> snapshot,
+  ) =>
+      !_equal(_fields(row), _map(snapshot['fields'])) ||
+      const [
+        'link',
+        'test_time',
+        'test_location',
+      ].any((key) => (row[key]?.toString().trim() ?? '').isNotEmpty);
+
   static Map<String, dynamic> _fields(Map<String, dynamic> row) => {
     for (final field in _importedFields) field: row[field],
   };

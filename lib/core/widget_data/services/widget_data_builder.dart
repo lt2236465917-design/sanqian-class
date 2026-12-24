@@ -165,12 +165,6 @@ class WidgetDataBuilder {
     List colorPool = await ColorPool.getColorPool();
     String? courseColor = course.getColor(colorPool);
     
-    // Debug logging
-    print('[WidgetDataBuilder] Course: ${course.name}');
-    print('[WidgetDataBuilder]   courseId: ${course.courseId}');
-    print('[WidgetDataBuilder]   original color: ${course.color}');
-    print('[WidgetDataBuilder]   assigned color: $courseColor');
-    print('[WidgetDataBuilder]   colorPool length: ${colorPool.length}');
 
     return WidgetCourse(
       id: course.id?.toString() ?? course.courseId?.toString() ?? '0',

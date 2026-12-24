@@ -1,3 +1,5 @@
+import '../Utils/ClassTimeUtil.dart';
+
 /// Only accepts our widget route and identifiers from a schedule snapshot.
 class WidgetLaunchTarget {
   final DateTime? date;
@@ -27,7 +29,7 @@ class WidgetLaunchTarget {
       final shanghai = DateTime.fromMillisecondsSinceEpoch(
         milliseconds,
         isUtc: true,
-      ).add(const Duration(hours: 8));
+      ).add(ClassTimeUtil.schoolOffset);
       date = DateTime(shanghai.year, shanghai.month, shanghai.day);
     }
     final occurrence = uri.queryParameters['occurrence'];

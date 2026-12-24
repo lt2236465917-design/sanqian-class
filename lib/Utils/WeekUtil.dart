@@ -1,18 +1,18 @@
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:intl/intl.dart';
+import 'ClassTimeUtil.dart';
 
 class WeekUtil {
-  static checkWeek() async {
+  static Future<void> checkWeek() async {
     SharedPreferences sp = await SharedPreferences.getInstance();
     String? lastMondayString = sp.getString("lastWeekMonday");
     String thisMondayString = _getMonday();
     DateTime thisMonday = DateTime.parse(thisMondayString);
-    // print(lastMondayString);
-    if (lastMondayString == null) {
+    final lastMonday = DateTime.tryParse(lastMondayString ?? '');
+    if (lastMonday == null || sp.getInt('weekIndex') == null) {
       await _initWeek(thisMondayString, 1);
     } else {
-      DateTime lastMonday = DateTime.parse(lastMondayString);
-      int weekBias = thisMonday.difference(lastMonday).inDays ~/ 7;
+      int weekBias = ClassTimeUtil.weeksBetween(thisMonday, lastMonday);
       if (weekBias != 0) await _setWeek(thisMondayString, weekBias);
     }
   }
@@ -26,7 +26,7 @@ class WeekUtil {
     String thisMondayString = _getMonday();
     DateTime thisMonday = DateTime.parse(thisMondayString);
     DateTime lastMonday = DateTime.parse(monday);
-    int weekBias = thisMonday.difference(lastMonday).inDays ~/ 7;
+    int weekBias = ClassTimeUtil.weeksBetween(thisMonday, lastMonday);
     await _initWeek(thisMondayString, weekBias + 1);
   }
 
@@ -36,18 +36,18 @@ class WeekUtil {
     DateTime lastMonday = DateTime.parse(lastMondayString!);
     int? lastIndex = sp.getInt("weekIndex");
     DateTime thisMonday = DateTime.parse(monday);
-    int weekBias = thisMonday.difference(lastMonday).inDays ~/ 7;
+    int weekBias = ClassTimeUtil.weeksBetween(thisMonday, lastMonday);
     return (weekBias == index - lastIndex!);
   }
 
   static int getNowMonth() {
-//    DateTime now = new DateTime(2019,10,1);
-    DateTime now = DateTime.now();
+    //    DateTime now = new DateTime(2019,10,1);
+    DateTime now = ClassTimeUtil.schoolNow();
     return now.month;
   }
 
   static String getNowMonthName() {
-    DateTime now = DateTime.now();
+    DateTime now = ClassTimeUtil.schoolNow();
     var formatter = DateFormat('MMM');
     return formatter.format(now);
   }
@@ -55,7 +55,7 @@ class WeekUtil {
   static List<String> getDayList() {
     List<String> result = [];
     int monday = 1;
-    DateTime now = DateTime.now();
+    DateTime now = ClassTimeUtil.schoolNow();
 
     while (now.weekday != monday) {
       now = now.subtract(const Duration(days: 1));
@@ -70,18 +70,18 @@ class WeekUtil {
   }
 
   static int getWeekDay() {
-    DateTime now = DateTime.now();
+    DateTime now = ClassTimeUtil.schoolNow();
     return now.weekday;
   }
 
   static int getTmpMonth(int biasWeek) {
-    DateTime now = DateTime.now();
+    DateTime now = ClassTimeUtil.schoolNow();
     now = now.add(Duration(days: biasWeek * 7));
     return now.month;
   }
 
   static String getTmpMonthName(int biasWeek) {
-    DateTime now = DateTime.now();
+    DateTime now = ClassTimeUtil.schoolNow();
     now = now.add(Duration(days: biasWeek * 7));
     var formatter = DateFormat('MMM', 'en_US');
     return formatter.format(now);
@@ -90,7 +90,7 @@ class WeekUtil {
   static List<String> getTmpDayList(int biasWeek) {
     List<String> result = [];
     int monday = 1;
-    DateTime now = DateTime.now();
+    DateTime now = ClassTimeUtil.schoolNow();
 
     while (now.weekday != monday) {
       now = now.subtract(const Duration(days: 1));
@@ -114,24 +114,14 @@ class WeekUtil {
     String? lastMondayString = sp.getString("lastWeekMonday");
     DateTime lastMonday = DateTime.parse(lastMondayString!);
     int lastIndex = sp.getInt("weekIndex") ?? 0;
-    int weekBias = dateTime.difference(lastMonday).inDays ~/ 7;
+    int weekBias = ClassTimeUtil.weeksBetween(dateTime, lastMonday);
     return lastIndex + weekBias;
   }
 
   static String _getMonday() {
-    int monday = 1;
-    DateTime now = DateTime.now();
-
-    while (now.weekday != monday) {
-      now = now.subtract(const Duration(
-          days: 1)); // Fix: subtract 1 day at a time, not monday days
-    }
-
-    var formatter = DateFormat('yyyy-MM-dd');
-    String formatted = formatter.format(now);
-
-//    print('Recent monday $formatted');
-    return formatted;
+    final now = ClassTimeUtil.schoolNow();
+    final monday = DateTime(now.year, now.month, now.day - now.weekday + 1);
+    return DateFormat('yyyy-MM-dd').format(monday);
   }
 
   static _setWeek(String monday, int bias) async {

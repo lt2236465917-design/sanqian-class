@@ -1,4 +1,3 @@
-import 'Models/WidgetLaunchTarget.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -10,6 +9,7 @@ import 'package:scoped_model/scoped_model.dart';
 
 import 'generated/l10n.dart';
 import 'Models/PersonalSchedule.dart';
+import 'Models/WidgetLaunchTarget.dart';
 import 'Pages/Personal/PersonalHomeView.dart';
 import 'Pages/Personal/Widgets/ColdStartMascotSplash.dart';
 import 'Resources/Constant.dart';
@@ -50,7 +50,7 @@ class MyApp extends StatefulWidget {
   final String themeCustom;
   final Future<PersonalSchedule> Function()? scheduleLoader;
   final DateTime Function()? clock;
-  final Future<List>? startupInitialization;
+  final Future<void>? startupInitialization;
 
   const MyApp(
     this.themeIndex,
@@ -72,12 +72,17 @@ class _MyAppState extends State<MyApp> {
   static const _widgetChannel = MethodChannel('sanqian/widget');
   static const _mascotSplashChannel = MethodChannel('sanqian/mascot_splash');
   bool _startupReady = false;
+  bool _launchReady = false;
+  bool _fromWidget = false;
   final _widgetTarget = ValueNotifier<WidgetLaunchTarget?>(null);
 
   @override
   void initState() {
     super.initState();
-    _model = MainStateModel()..initThemeState();
+    _model = MainStateModel();
+    final themeReady = _model.initThemeState().catchError((Object _) {
+      // A preference failure must not prevent the timetable from opening.
+    });
     final initialization = widget.startupInitialization;
     if (initialization == null) {
       _startupReady = true;
@@ -113,25 +118,49 @@ class _MyAppState extends State<MyApp> {
       _widgetChannel.setMethodCallHandler((call) async {
         if (call.method == 'openSchedule') _receiveWidgetTarget(call.arguments);
       });
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        try {
-          final target = await _widgetChannel.invokeMethod<String>(
-            'getInitialTarget',
-          );
-          if (mounted && target != null) _receiveWidgetTarget(target);
-        } on MissingPluginException {
-          // Platforms and tests without a widget bridge still open normally.
-        } on PlatformException {
-          // A failed widget handoff must not prevent normal app startup.
-        }
-      });
+      unawaited(_prepareLaunch(themeReady));
+    }
+  }
+
+  Future<void> _prepareLaunch(Future<void> themeReady) async {
+    try {
+      final target = await _widgetChannel
+          .invokeMethod<String>('getInitialTarget')
+          .timeout(const Duration(seconds: 2));
+      if (mounted && target != null) _receiveWidgetTarget(target);
+      await themeReady.timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // A missing or delayed bridge should never leave the launch poster up.
+    } finally {
+      if (mounted && Platform.isAndroid) setState(() => _launchReady = true);
+    }
+  }
+
+  Future<void> _removeAndroidPoster() async {
+    FlutterNativeSplash.remove();
+    try {
+      await const MethodChannel(
+        'sanqian/mascot_bridge',
+      ).invokeMethod<void>('flutterPosterReady');
+    } on PlatformException {
+      // The native overlay has its own timeout.
+    } on MissingPluginException {
+      // No native overlay.
     }
   }
 
   void _receiveWidgetTarget(Object? raw) {
     final target = WidgetLaunchTarget.parse(raw ?? 'ncs://schedule');
     if (!mounted || target == null) return;
-    _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+    if (!_fromWidget) setState(() => _fromWidget = true);
+    // Never discard a draft or dismiss an in-flight write on a widget tap.
+    var blocked = false;
+    _navigatorKey.currentState?.popUntil((route) {
+      if (route.isFirst) return true;
+      blocked = route.popDisposition == RoutePopDisposition.doNotPop;
+      return blocked;
+    });
+    if (blocked) return;
     _widgetTarget.value = target;
   }
 
@@ -149,8 +178,32 @@ class _MyAppState extends State<MyApp> {
     if (Platform.isAndroid || Platform.isIOS) {
       _widgetChannel.setMethodCallHandler(null);
     }
+    if (Platform.isIOS) _mascotSplashChannel.setMethodCallHandler(null);
     _widgetTarget.dispose();
     super.dispose();
+  }
+
+  Widget _home(MainStateModel model) {
+    const loading = Scaffold(
+      body: Center(child: CircularProgressIndicator.adaptive()),
+    );
+    final page = _startupReady
+        ? PersonalHomeView(
+            widgetTarget: _widgetTarget,
+            loader: widget.scheduleLoader,
+            clock: widget.clock,
+          )
+        : loading;
+    if (!Platform.isAndroid || widget.startupInitialization == null) {
+      return page;
+    }
+    if (!_launchReady) return loading;
+    return ColdStartMascotSplash(
+      enabled: model.launchAnimation && !_fromWidget,
+      sound: model.launchSound,
+      onNativeSplashReady: _removeAndroidPoster,
+      child: page,
+    );
   }
 
   @override
@@ -172,35 +225,7 @@ class _MyAppState extends State<MyApp> {
         theme: personalTheme(Brightness.light),
         darkTheme: personalTheme(Brightness.dark),
         themeMode: model.themeMode ?? widget.themeMode,
-        home: widget.startupInitialization == null
-            ? PersonalHomeView(
-                widgetTarget: _widgetTarget,
-                loader: widget.scheduleLoader,
-                clock: widget.clock,
-              )
-            : Platform.isIOS
-            ? _startupReady
-                  ? PersonalHomeView(
-                      widgetTarget: _widgetTarget,
-                      loader: widget.scheduleLoader,
-                      clock: widget.clock,
-                    )
-                  : const Center(child: CircularProgressIndicator.adaptive())
-            : ColdStartMascotSplash(
-                onNativeSplashReady: () {
-                  FlutterNativeSplash.remove();
-                  const MethodChannel(
-                    'sanqian/mascot_bridge',
-                  ).invokeMethod<void>('flutterPosterReady');
-                },
-                child: _startupReady
-                    ? PersonalHomeView(
-                        widgetTarget: _widgetTarget,
-                        loader: widget.scheduleLoader,
-                        clock: widget.clock,
-                      )
-                    : const Center(child: CircularProgressIndicator.adaptive()),
-              ),
+        home: _home(model),
       ),
     ),
   );
