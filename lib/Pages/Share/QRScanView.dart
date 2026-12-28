@@ -232,9 +232,8 @@ class _QRScanViewState extends State<QRScanView> with WidgetsBindingObserver {
               children: [
                 const ScheduleIntro(
                   icon: Icons.qr_code_rounded,
-                  eyebrow: '同学分享的课表',
-                  title: '选择接收方式',
-                  description: '导入前可以预览课程。确认后会新增一份课表，保留原有内容。',
+                  title: '接收分享的课表',
+                  description: '导入前可预览课程，确认后会新增一份课表，不影响原有数据。',
                 ),
                 const SizedBox(height: 18),
                 _status(),

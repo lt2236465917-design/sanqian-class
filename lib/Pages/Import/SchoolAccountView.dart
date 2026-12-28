@@ -334,9 +334,8 @@ class _SchoolAccountViewState extends State<SchoolAccountView> {
         children: [
           const ScheduleIntro(
             icon: Icons.school_outlined,
-            eyebrow: '学校网页 · AI 识别',
-            title: '从学校带入课表',
-            description: '填写学校统一身份认证账号（学号、手机号或用户名）。验证码在学校网页填写，读取后先核对，再保存。',
+            title: '从学校账号导入',
+            description: '填写学校统一身份认证账号，验证码在学校网页填写，读取后先核对再保存。',
           ),
           const SizedBox(height: 16),
           const ScheduleNotice('暂只支持中国艺术研究院，其他学校逐渐适配中。'),

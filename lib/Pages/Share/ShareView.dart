@@ -109,9 +109,8 @@ class _ShareViewState extends State<ShareView> {
           children: [
             const ScheduleIntro(
               icon: Icons.ios_share_rounded,
-              eyebrow: '与其他设备连接',
-              title: '把课表带过去',
-              description: '使用二维码分享课程，或把已确认的安排导出到系统日历。',
+              title: '分享与导出课表',
+              description: '通过二维码分享给他人，或将已确认课程导出到系统日历。',
             ),
             const SizedBox(height: 20),
             ScheduleActionTile(

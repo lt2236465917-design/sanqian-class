@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'DesignTokens.dart';
+
 const personalAppName = '三千上课';
 
 ThemeData personalTheme(Brightness brightness) {
@@ -34,27 +36,38 @@ ThemeData personalTheme(Brightness brightness) {
         : const Color(0xFFF7F6F3),
     textTheme: TextTheme(
       titleLarge: TextStyle(
-        fontSize: 20,
+        fontSize: DesignTokens.fontTitle,
         height: 1.35,
         fontWeight: FontWeight.w600,
         color: scheme.onSurface,
       ),
       titleMedium: TextStyle(
-        fontSize: 17,
+        fontSize: DesignTokens.fontHeadline,
         height: 1.4,
         fontWeight: FontWeight.w600,
         color: scheme.onSurface,
       ),
-      bodyLarge: TextStyle(fontSize: 16, height: 1.5, color: scheme.onSurface),
-      bodyMedium: TextStyle(fontSize: 15, height: 1.5, color: scheme.onSurface),
+      bodyLarge: TextStyle(
+        fontSize: DesignTokens.fontBody,
+        height: 1.6,
+        fontWeight: FontWeight.w400,
+        color: scheme.onSurface,
+      ),
+      bodyMedium: TextStyle(
+        fontSize: DesignTokens.fontBody,
+        height: 1.6,
+        fontWeight: FontWeight.w400,
+        color: scheme.onSurface,
+      ),
       bodySmall: TextStyle(
-        fontSize: 13,
+        fontSize: DesignTokens.fontMeta,
         height: 1.5,
+        fontWeight: FontWeight.w400,
         color: scheme.onSurfaceVariant,
       ),
       labelLarge: TextStyle(
-        fontSize: 15,
-        fontWeight: FontWeight.w600,
+        fontSize: DesignTokens.fontBody,
+        fontWeight: FontWeight.w500,
         color: scheme.onSurface,
       ),
     ),
@@ -69,7 +82,7 @@ ThemeData personalTheme(Brightness brightness) {
       scrolledUnderElevation: 1,
       shadowColor: scheme.shadow.withValues(alpha: .1),
       titleTextStyle: TextStyle(
-        fontSize: 20,
+        fontSize: DesignTokens.fontTitle,
         fontWeight: FontWeight.w600,
         color: scheme.onSurface,
       ),
@@ -81,14 +94,16 @@ ThemeData personalTheme(Brightness brightness) {
     ),
     listTileTheme: ListTileThemeData(
       minVerticalPadding: 10,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(DesignTokens.radiusMedium),
+      ),
       titleTextStyle: TextStyle(
-        fontSize: 16,
-        fontWeight: FontWeight.w600,
+        fontSize: DesignTokens.fontBody,
+        fontWeight: FontWeight.w500,
         color: scheme.onSurface,
       ),
       subtitleTextStyle: TextStyle(
-        fontSize: 14,
+        fontSize: DesignTokens.fontMeta,
         height: 1.45,
         color: scheme.onSurfaceVariant,
       ),
@@ -98,8 +113,8 @@ ThemeData personalTheme(Brightness brightness) {
       side: BorderSide(color: scheme.outlineVariant.withValues(alpha: .7)),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       labelStyle: TextStyle(
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
+        fontSize: DesignTokens.fontMeta,
+        fontWeight: FontWeight.w500,
         color: scheme.onSurface,
       ),
     ),
@@ -109,8 +124,7 @@ ThemeData personalTheme(Brightness brightness) {
       surfaceTintColor: Colors.transparent,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(22),
-        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: .45)),
+        borderRadius: BorderRadius.circular(DesignTokens.radiusMedium),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
@@ -121,14 +135,16 @@ ThemeData personalTheme(Brightness brightness) {
         color: scheme.primary,
         fontWeight: FontWeight.w600,
       ),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(DesignTokens.radiusMedium),
+      ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(DesignTokens.radiusMedium),
         borderSide: BorderSide(color: scheme.outlineVariant),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(DesignTokens.radiusMedium),
         borderSide: BorderSide(color: scheme.primary, width: 2),
       ),
       errorMaxLines: 3,
@@ -138,14 +154,18 @@ ThemeData personalTheme(Brightness brightness) {
       style: FilledButton.styleFrom(
         minimumSize: const Size(48, 48),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(DesignTokens.radiusMedium),
+        ),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(48, 48),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(DesignTokens.radiusMedium),
+        ),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
@@ -160,7 +180,9 @@ ThemeData personalTheme(Brightness brightness) {
       backgroundColor: scheme.surface,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(DesignTokens.radiusLarge),
+        ),
       ),
     ),
   );

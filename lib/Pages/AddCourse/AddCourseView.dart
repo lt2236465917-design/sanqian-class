@@ -275,7 +275,6 @@ class _AddViewState extends State<AddView> {
                   children: [
                     const ScheduleIntro(
                       icon: Icons.add_rounded,
-                      eyebrow: '手动添加课程',
                       title: '课程信息',
                       description: '补充课程名称与教师，再选择上课安排。',
                     ),

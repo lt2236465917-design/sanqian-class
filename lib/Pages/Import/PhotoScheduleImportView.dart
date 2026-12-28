@@ -287,9 +287,8 @@ class _PhotoScheduleImportViewState extends State<PhotoScheduleImportView> {
         children: [
           const ScheduleIntro(
             icon: Icons.photo_library_outlined,
-            eyebrow: '多张截图 · AI 识别',
-            title: '从截图带入课表',
-            description: '选择同一学期的课表截图。尽量包含星期、周次和时间表头，识别后先核对，再保存。',
+            title: '从课表截图导入',
+            description: '选择同一学期的截图（尽量含星期、周次和时间表头），识别后先核对再保存。',
           ),
           const SizedBox(height: 16),
           Card(

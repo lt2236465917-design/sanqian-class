@@ -279,9 +279,8 @@ class _ReminderSettingsViewState extends State<ReminderSettingsView>
         children: [
           const ScheduleIntro(
             icon: Icons.notifications_outlined,
-            eyebrow: '提前一点，从容上课',
-            title: '为课程留出准备时间',
-            description: '提醒通过系统日历安排，可组合选择提前时间。待定课程会在确认时间后参与同步。',
+            title: '课程提醒设置',
+            description: '通过系统日历提醒，可组合选择提前时间。待定课程确认时间后参与同步。',
           ),
           const ScheduleSection('提前提醒'),
           for (final item in const {

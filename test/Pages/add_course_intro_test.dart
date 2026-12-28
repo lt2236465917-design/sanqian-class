@@ -59,7 +59,7 @@ void main() {
 
     expect(find.byType(ScheduleIntro), findsOneWidget);
     expect(find.byType(ScheduleSection), findsNothing);
-    expect(find.text('手动添加课程'), findsNWidgets(2));
+    expect(find.text('手动添加课程'), findsOneWidget);
     expect(find.text('课程信息'), findsOneWidget);
     expect(find.text('补充课程名称与教师，再选择上课安排。'), findsOneWidget);
     expect(find.widgetWithText(AppBar, '手动添加课程'), findsOneWidget);

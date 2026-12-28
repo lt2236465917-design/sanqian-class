@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../Resources/DesignTokens.dart';
+
 /// Space between a title card and the content under it.
 /// Detail pages use this after [ScheduleIntro]. The day, week, and month
 /// schedules use the same distance under their header.
-const double scheduleTitleContentGap = 18;
+const double scheduleTitleContentGap = DesignTokens.spaceLg;
 
 /// Fixed headers and seven-column grids share limited horizontal space.
 /// Course details and the agenda below them keep the full system text size.
@@ -28,11 +30,12 @@ Widget scheduleTaskTitle(
 /// Shared information hierarchy for schedule, import and preferences.
 class ScheduleIntro extends StatelessWidget {
   final IconData icon;
-  final String eyebrow, title, description;
+  final String? eyebrow;
+  final String title, description;
   const ScheduleIntro({
     super.key,
     required this.icon,
-    required this.eyebrow,
+    this.eyebrow,
     required this.title,
     required this.description,
   });
@@ -42,13 +45,10 @@ class ScheduleIntro extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(DesignTokens.spaceLg),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
-        color: Color.alphaBlend(
-          colors.primaryContainer.withValues(alpha: .48),
-          colors.surface,
-        ),
+        borderRadius: BorderRadius.circular(DesignTokens.radiusMedium),
+        color: colors.primaryContainer,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -56,29 +56,31 @@ class ScheduleIntro extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: 42,
-                height: 42,
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
                   color: colors.surface,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(DesignTokens.radiusSmall),
                 ),
                 child: Icon(icon, size: 22, color: colors.primary),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: DesignTokens.spaceMd),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      eyebrow,
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.4,
-                        fontWeight: FontWeight.w600,
-                        color: colors.primary,
+                    if (eyebrow != null && eyebrow!.isNotEmpty) ...[
+                      Text(
+                        eyebrow!,
+                        style: TextStyle(
+                          fontSize: DesignTokens.fontMeta,
+                          height: 1.4,
+                          fontWeight: FontWeight.w500,
+                          color: colors.primary,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 3),
+                      const SizedBox(height: DesignTokens.spaceXs),
+                    ],
                     Semantics(
                       header: true,
                       child: Text(
@@ -91,11 +93,11 @@ class ScheduleIntro extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: DesignTokens.spaceMd),
           Text(
             description,
             style: TextStyle(
-              fontSize: 14,
+              fontSize: DesignTokens.fontMeta,
               height: 1.55,
               color: colors.onSurfaceVariant,
             ),
@@ -233,7 +235,7 @@ class ScheduleActionTile extends StatelessWidget {
         height: compact ? 34 : 40,
         decoration: BoxDecoration(
           color: colors.primaryContainer.withValues(alpha: .6),
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(DesignTokens.radiusMedium),
         ),
         child: Icon(icon, size: 22, color: colors.primary),
       ),
@@ -268,10 +270,10 @@ class ScheduleNotice extends StatelessWidget {
       liveRegion: true,
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(DesignTokens.spaceLg),
         decoration: BoxDecoration(
           color: error ? colors.errorContainer : colors.surfaceContainer,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(DesignTokens.radiusMedium),
         ),
         child: DefaultTextStyle.merge(
           style: TextStyle(
@@ -323,7 +325,7 @@ class ImportJourney extends StatelessWidget {
                   vertical: 8,
                 ),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(DesignTokens.radiusLarge),
                   color: item.key == step
                       ? colors.primaryContainer
                       : colors.surface,
@@ -331,9 +333,9 @@ class ImportJourney extends StatelessWidget {
                 child: Text(
                   '${item.key + 1}  ${item.value}',
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: DesignTokens.fontMeta,
                     fontWeight: item.key == step
-                        ? FontWeight.w700
+                        ? FontWeight.w600
                         : FontWeight.w400,
                     color: item.key == step
                         ? colors.onPrimaryContainer

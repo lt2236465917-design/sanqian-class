@@ -117,7 +117,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      for (final label in ['上午', '08:17\n09:41', '午间研讨', '第 3–4 节']) {
+      for (final label in ['上午', '08:17', '午间研讨', '第 3–4 节']) {
         expect(find.text(label), findsOneWidget);
       }
       for (var i = 1; i <= 4; i++) {
@@ -159,10 +159,10 @@ void main() {
     expect(find.text('时间待定'), findsNothing);
     expect(find.text('思政大讲堂：形势与政策'), findsNothing);
     expect(find.text('导师课'), findsNothing);
-    expect(find.text('09:00\n12:00'), findsOneWidget);
+    expect(find.text('09:00'), findsOneWidget);
     expect(find.text('09:00\n09:45'), findsNothing);
-    expect(find.text('13:30\n16:30'), findsOneWidget);
-    expect(find.text('19:00\n21:30'), findsOneWidget);
+    expect(find.text('13:30'), findsOneWidget);
+    expect(find.text('19:00'), findsOneWidget);
     expect(find.text('12:00\n13:30'), findsNothing);
 
     final history = schedule
@@ -175,9 +175,9 @@ void main() {
     expectFullyShown(tester, '第五会议室（主校区）');
     expectFullyShown(tester, '硕士英语(全日制学术型)');
     expect(tester.getSize(find.text('艺术人类学理论与沿革专题研究')).height, greaterThan(36));
-    final morning = periodRowHeight(tester, '09:00\n12:00');
-    final afternoon = periodRowHeight(tester, '13:30\n16:30');
-    final evening = periodRowHeight(tester, '19:00\n21:30');
+    final morning = periodRowHeight(tester, '09:00');
+    final afternoon = periodRowHeight(tester, '13:30');
+    final evening = periodRowHeight(tester, '19:00');
     expect(morning, afternoon);
     expect(afternoon, evening);
     expect(morning, greaterThan(68));
@@ -230,8 +230,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('09:00\n09:45'), findsOneWidget);
-    expect(find.text('11:15\n12:00'), findsOneWidget);
+    expect(find.text('09:00'), findsOneWidget);
+    expect(find.text('11:15'), findsOneWidget);
     expect(find.text('英语'), findsOneWidget);
     expect(find.text('6406'), findsOneWidget);
     expectFullyShown(tester, '英语');

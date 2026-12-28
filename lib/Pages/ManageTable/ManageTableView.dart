@@ -352,9 +352,8 @@ class _ManageTableViewState extends State<ManageTableView> {
               ),
               const ScheduleIntro(
                 icon: Icons.calendar_month_outlined,
-                eyebrow: '学期与课程',
-                title: '选择当前课表',
-                description: '点名称即可切换或改名。右上角可新增课表，学期日期可单独调整。',
+                title: '切换或管理课表',
+                description: '点击名称可切换或改名，右上角新增课表，学期日期可单独调整。',
               ),
               const SizedBox(height: 24),
               if (_operationError != null) ...[

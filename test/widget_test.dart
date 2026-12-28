@@ -330,7 +330,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(BottomSheet), findsNothing);
       expect(find.widgetWithText(AppBar, '显示外观'), findsOneWidget);
-      expect(find.text('让课表适应周围光线'), findsOneWidget);
+      expect(find.text('主题与启动设置'), findsOneWidget);
       await tester.tap(find.text('深色'));
       await tester.pumpAndSettle();
       expect(
@@ -482,7 +482,7 @@ void main() {
       await tab(tester, 'week');
       // The action remains available in an empty week.
       expect(
-        find.widgetWithText(OutlinedButton, '本周').hitTestable(),
+        find.widgetWithText(TextButton, '本周').hitTestable(),
         findsOneWidget,
       );
       await tester.tap(find.byTooltip('下一周'));
@@ -490,7 +490,7 @@ void main() {
       final weekTitle = tester.getRect(find.text('第 3 周'));
       final weekTime = tester.getRect(find.text('9/21 — 9/27'));
       final weekAction = tester.getRect(
-        find.widgetWithText(OutlinedButton, '本周'),
+        find.widgetWithText(TextButton, '本周'),
       );
       expect(weekTime.top, greaterThan(weekTitle.bottom));
       expect(weekTime.center.dx, closeTo(weekTitle.center.dx, 1));
@@ -499,7 +499,7 @@ void main() {
         weekAction.center.dy,
         closeTo(tester.getCenter(find.text('9月21日  周一')).dy, 1),
       );
-      expect(weekAction.right, closeTo(393 - 22, 1));
+      expect(weekAction.right, closeTo(393 - 20, 1));
       expect(weekAction.top, greaterThan(weekTime.bottom));
       await tester.tap(find.text('本周'));
       await tester.pumpAndSettle();
@@ -508,7 +508,7 @@ void main() {
       final monthTitle = tester.getRect(find.text('2026年9月'));
       final monthSubtitle = tester.getRect(find.text('上课次数 · 12 次'));
       final monthAction = tester.getRect(
-        find.widgetWithText(OutlinedButton, '本月'),
+        find.widgetWithText(TextButton, '本月'),
       );
       expect(monthSubtitle.top, greaterThan(monthTitle.bottom));
       expect(monthSubtitle.center.dx, closeTo(monthTitle.center.dx, 1));

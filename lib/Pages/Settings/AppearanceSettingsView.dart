@@ -31,9 +31,8 @@ class AppearanceSettingsView extends StatelessWidget {
           children: [
             const ScheduleIntro(
               icon: Icons.brightness_6_outlined,
-              eyebrow: '外观与启动',
-              title: '让课表适应周围光线',
-              description: '课表可以跟随系统，也可以固定为浅色或深色。开屏动画和声音由你选择。',
+              title: '主题与启动设置',
+              description: '可跟随系统或固定浅色/深色，并设置开屏动画与声音。',
             ),
             const ScheduleSection('外观模式'),
             for (var i = 0; i < modes.length; i++)

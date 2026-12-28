@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../../Components/ScheduleDesign.dart';
 import '../../../Models/CourseModel.dart';
 import '../../../Models/PersonalSchedule.dart';
+import '../../../Resources/DesignTokens.dart';
 import '../../../Utils/SavedCourseFacts.dart';
 
 class WeekScheduleDetailPage extends StatelessWidget {
@@ -128,7 +129,7 @@ class WeekScheduleDetailPage extends StatelessWidget {
                       child: Text(
                         '时间',
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: DesignTokens.fontCaption,
                           color: colors.onSurfaceVariant,
                         ),
                       ),
@@ -293,8 +294,14 @@ class WeekScheduleDetailPage extends StatelessWidget {
       child: Text(
         row.start.isEmpty && row.end.isEmpty
             ? row.label
-            : '${row.start}\n${row.end}',
-        style: TextStyle(fontSize: 10, height: 1.15, color: color),
+            : row.start.isNotEmpty
+            ? row.start
+            : row.end,
+        style: TextStyle(
+          fontSize: DesignTokens.fontCaption,
+          height: 1.15,
+          color: color,
+        ),
       ),
     );
   }
@@ -437,7 +444,10 @@ const _courseNameStyle = TextStyle(
   height: 1.25,
   fontWeight: FontWeight.w600,
 );
-const _courseRoomStyle = TextStyle(fontSize: 11, height: 1.25);
+const _courseRoomStyle = TextStyle(
+  fontSize: DesignTokens.fontCaption,
+  height: 1.25,
+);
 
 String _courseName(Course course) {
   final name = course.name?.trim() ?? '';

@@ -206,9 +206,8 @@ class _DeepSeekSettingsViewState extends State<DeepSeekSettingsView> {
         children: [
           const ScheduleIntro(
             icon: Icons.auto_awesome_outlined,
-            eyebrow: '课表识别',
-            title: '连接你的 DeepSeek',
-            description: 'Key 仅保存于本机安全存储。只有确认发送后才会调用识别，费用由你的账户承担。',
+            title: 'DeepSeek API Key',
+            description: 'Key 仅存于本机安全存储。仅在确认发送后调用识别，费用由你的账户承担。',
           ),
           const SizedBox(height: 20),
           Text(

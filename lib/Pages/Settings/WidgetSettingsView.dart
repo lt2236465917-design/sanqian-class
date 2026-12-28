@@ -77,9 +77,8 @@ class _WidgetSettingsViewState extends State<WidgetSettingsView> {
           children: [
             const ScheduleIntro(
               icon: Icons.widgets_outlined,
-              eyebrow: '无需打开 App',
-              title: '下一节课，就在桌面',
-              description: '小尺寸看下一节，中尺寸看重点课程和后续安排，大尺寸看今日时间轴。点击课程可查看详情。',
+              title: '桌面小组件说明',
+              description: '小尺寸看下一节，中尺寸看重点与后续，大尺寸看今日时间轴，点击可看详情。',
             ),
             const ScheduleSection('添加到桌面'),
             ScheduleNotice(

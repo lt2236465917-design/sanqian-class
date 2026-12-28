@@ -165,9 +165,7 @@ class _WeekNodeDialogState extends State<WeekNodeDialog> {
                       onSelected: (_) =>
                           setState(() => _node['weekType'] = _modes[i].$1),
                       pressElevation: 0,
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      padding: const EdgeInsets.symmetric(vertical: 10),
                       labelPadding: EdgeInsets.zero,
                       backgroundColor: scheme.surface,
                       selectedColor: Color.alphaBlend(
