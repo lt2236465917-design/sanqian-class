@@ -2,8 +2,36 @@ import 'package:scoped_model/scoped_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sanqian_class/Utils/ThemeUtil.dart';
 import '../../Resources/Constant.dart';
+import '../../Resources/CourseCardBackground.dart';
 
 mixin ThemeStateModel on Model {
+  static const _backgroundKey = 'courseCardBackground';
+  CourseCardBackground _cardBackground = CourseCardBackground.water;
+  bool _savingBackground = false;
+  CourseCardBackground get cardBackground => _cardBackground;
+  bool get savingBackground => _savingBackground;
+
+  Future<bool> changeCardBackground(CourseCardBackground value) async {
+    if (value == _cardBackground) return true;
+    if (_savingBackground) return false;
+    _savingBackground = true;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setString(_backgroundKey, value.name)) {
+        await prefs.reload();
+        return false;
+      }
+      _cardBackground = value;
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      _savingBackground = false;
+      notifyListeners();
+    }
+  }
+
   bool _launchAnimation = true;
   bool _launchSound = true;
   bool _savingLaunch = false;
@@ -54,6 +82,11 @@ mixin ThemeStateModel on Model {
     _themeCustomColor = sp.getString("themeCustomColor") ?? '';
     _launchAnimation = sp.getBool('showLaunchAnimation') ?? true;
     _launchSound = sp.getBool('playLaunchSound') ?? true;
+    final background = sp.get(_backgroundKey);
+    _cardBackground = CourseCardBackground.values.firstWhere(
+      (value) => value.name == background,
+      orElse: () => CourseCardBackground.water,
+    );
 
     _material3ColorForLight =
         sp.getBool("themeMaterial3ColorForLight") ?? false;

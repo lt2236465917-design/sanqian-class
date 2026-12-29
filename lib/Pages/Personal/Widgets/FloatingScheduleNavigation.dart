@@ -67,9 +67,9 @@ class _FrostedScheduleNavigation extends StatelessWidget {
   });
 
   static const _items = [
-    (key: 'today', label: '日课表', icon: Icons.wb_sunny_rounded),
-    (key: 'week', label: '周课表', icon: Icons.apps_rounded),
-    (key: 'month', label: '月课表', icon: Icons.calendar_month_rounded),
+    (key: 'today', label: '日课表'),
+    (key: 'week', label: '周课表'),
+    (key: 'month', label: '月课表'),
   ];
 
   @override
@@ -241,9 +241,10 @@ class _FrostedScheduleNavigation extends StatelessWidget {
                                               mainAxisAlignment:
                                                   MainAxisAlignment.center,
                                               children: [
-                                                Icon(
-                                                  _items[index].icon,
-                                                  size: 23,
+                                                _tabIcon(
+                                                  index,
+                                                  colors,
+                                                  duration,
                                                 ),
                                                 const SizedBox(height: 3),
                                                 Text(
@@ -277,6 +278,30 @@ class _FrostedScheduleNavigation extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _tabIcon(int index, ColorScheme colors, Duration duration) {
+    final selected = index == selectedIndex;
+    final color = selected ? colors.primary : colors.onSurface;
+    return AnimatedSwitcher(
+      duration: duration ~/ 2,
+      child: _items[index].key == 'today'
+          ? Icon(
+              selected ? Icons.wb_sunny_rounded : Icons.wb_sunny_outlined,
+              key: ValueKey(selected),
+              size: 23,
+              color: color,
+            )
+          : CustomPaint(
+              key: ValueKey(selected),
+              size: const Size.square(23),
+              painter: _GridIconPainter(
+                calendar: _items[index].key == 'month',
+                filled: selected,
+                color: color,
+              ),
+            ),
     );
   }
 
@@ -318,4 +343,81 @@ class _FrostedScheduleNavigation extends StatelessWidget {
       ],
     );
   }
+}
+
+// Keep the nine cells and calendar dots in place as their fill changes.
+class _GridIconPainter extends CustomPainter {
+  final bool calendar;
+  final bool filled;
+  final Color color;
+
+  const _GridIconPainter({
+    required this.calendar,
+    required this.filled,
+    required this.color,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    final path = Path()..fillType = PathFillType.evenOdd;
+    canvas.save();
+    canvas.scale(size.width / 24, size.height / 24);
+    if (calendar) {
+      path.addRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(1.5, 3, 21, 20),
+          const Radius.circular(3.5),
+        ),
+      );
+      path.addRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(3.5, 8, 17, filled ? 1.5 : 13),
+          Radius.circular(filled ? .75 : 1.5),
+        ),
+      );
+      for (final x in [7.0, 12.0, 17.0]) {
+        for (final y in [12.4, 17.2]) {
+          path.addOval(Rect.fromCircle(center: Offset(x, y), radius: 1.25));
+        }
+      }
+      for (final x in [5.5, 16.5]) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(x, .5, 2, 5),
+            const Radius.circular(1),
+          ),
+          paint,
+        );
+      }
+    } else {
+      for (var i = 0; i < 9; i++) {
+        final cell = Rect.fromLTWH(
+          2 + (i % 3) * 7.25,
+          2 + (i ~/ 3) * 7.25,
+          5.5,
+          5.5,
+        );
+        path.addRRect(
+          RRect.fromRectAndRadius(cell, const Radius.circular(1.1)),
+        );
+        if (!filled) {
+          path.addRRect(
+            RRect.fromRectAndRadius(
+              cell.deflate(1.25),
+              const Radius.circular(.4),
+            ),
+          );
+        }
+      }
+    }
+    canvas.drawPath(path, paint);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_GridIconPainter oldDelegate) =>
+      calendar != oldDelegate.calendar ||
+      filled != oldDelegate.filled ||
+      color != oldDelegate.color;
 }

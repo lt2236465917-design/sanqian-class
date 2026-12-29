@@ -137,7 +137,7 @@ class SettingsView extends StatelessWidget {
                   tile(
                     Icons.brightness_6_outlined,
                     '显示外观',
-                    '${AppearanceSettingsView.modes[model.themeModeIndex ?? 0]} · 开屏动画与声音',
+                    '${AppearanceSettingsView.modes[model.themeModeIndex ?? 0]} · 卡片背景 · 开屏动画与声音',
                     () => open(const AppearanceSettingsView()),
                   ),
                   const Divider(height: 1, indent: 18, endIndent: 18),

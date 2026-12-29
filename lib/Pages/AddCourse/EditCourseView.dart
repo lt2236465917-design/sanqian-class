@@ -17,6 +17,15 @@ import '../../Resources/Constant.dart';
 
 typedef SessionEditResult = ({DateTime original, DateTime? destination});
 
+// Moving one meeting must never replace the series' weekday or week list.
+class _EditDates {
+  int weekday;
+  Set<int> weeks;
+  bool changed = false;
+
+  _EditDates(this.weekday, this.weeks);
+}
+
 class EditCourseView extends StatefulWidget {
   final Course course;
   final CourseOccurrence? occurrence;
@@ -37,17 +46,22 @@ class _EditCourseViewState extends State<EditCourseView> {
     _examTime,
     _examRoom,
   ];
-  late Set<int> _weeks;
-  late final int _lastWeek;
-  late int _weekday, _start, _end;
+  late final _EditDates _seriesDates;
+  _EditDates? _sessionDates;
+  late final int _lastWeek, _meetingCount;
+  bool _single = false;
+  _EditDates get _dates => _single ? _sessionDates! : _seriesDates;
+  Set<int> get _weeks => _dates.weeks;
+  int get _weekday => _dates.weekday;
+  late int _start, _end;
   PersonalSchedule? _schedule;
   List<Map>? get _periods => _schedule?.periods;
   String? _startClock, _endClock;
   late final SavedCourseFacts _facts;
   bool _textEdited = false;
-  bool _saving = false, _scheduleEdited = false;
+  bool _saving = false, _timeEdited = false;
+  bool get _scheduleEdited => _timeEdited || _dates.changed;
   String? _error;
-  bool get _single => widget.occurrence != null;
   SessionChange? get _change =>
       _single ? (source: widget.course, week: widget.occurrence!.week) : null;
 
@@ -65,10 +79,18 @@ class _EditCourseViewState extends State<EditCourseView> {
     _link = TextEditingController(text: c.link);
     _examTime = TextEditingController(text: c.testTime);
     _examRoom = TextEditingController(text: c.testLocation);
-    _weeks = CourseWeeks.forCourse(c).toSet();
-    _lastWeek = _weeks.isEmpty ? Config.DEFAULT_WEEK_NUM : _weeks.last;
-    if (_single) _weeks = {widget.occurrence!.week};
-    _weekday = (c.weekTime ?? 0).clamp(0, 7);
+    final weeks = CourseWeeks.forCourse(c);
+    _meetingCount = weeks.length;
+    _lastWeek = weeks.isEmpty ? Config.DEFAULT_WEEK_NUM : weeks.last;
+    _seriesDates = _EditDates((c.weekTime ?? 0).clamp(0, 7), weeks.toSet());
+    final meeting = widget.occurrence;
+    if (meeting != null &&
+        c.id != null &&
+        weeks.length > 1 &&
+        weeks.contains(meeting.week)) {
+      _sessionDates = _EditDates(_seriesDates.weekday, {meeting.week});
+      _single = true;
+    }
     _start = c.startTime ?? 0;
     _end = _start + (c.timeCount ?? 0);
     for (final field in _fields) {
@@ -140,26 +162,26 @@ class _EditCourseViewState extends State<EditCourseView> {
     );
     if (!mounted || result == null) return;
     setState(() {
-      _weekday = result['weekTime'] + 1;
+      _dates.weekday = result['weekTime'] + 1;
       _startClock = result['startClock'];
       _endClock = result['endClock'];
       _start = result['startTime'] + 1;
       _end = result['endTime'] + 1;
-      _scheduleEdited = true;
+      _timeEdited = true;
       _error = null;
     });
   }
 
   void _selectWeeks(String mode) {
     setState(() {
-      _weeks = {
+      _dates.weeks = {
         for (var i = 1; i <= _lastWeek; i++)
           if (mode == '每周' ||
               (mode == '单周' && i.isOdd) ||
               (mode == '双周' && i.isEven))
             i,
       };
-      _scheduleEdited = true;
+      _dates.changed = true;
     });
   }
 
@@ -182,9 +204,9 @@ class _EditCourseViewState extends State<EditCourseView> {
       return;
     }
     setState(() {
-      _weeks = {schedule.weekAt(date)};
-      _weekday = date.weekday;
-      _scheduleEdited = true;
+      _dates.weeks = {schedule.weekAt(date)};
+      _dates.weekday = date.weekday;
+      _dates.changed = true;
       _error = null;
     });
   }
@@ -211,13 +233,12 @@ class _EditCourseViewState extends State<EditCourseView> {
   }
 
   void _finish({bool removed = false}) {
-    final occurrence = widget.occurrence;
-    if (occurrence == null) {
+    if (!_single) {
       Navigator.pop(context, true);
       return;
     }
     final SessionEditResult result = (
-      original: occurrence.date,
+      original: widget.occurrence!.date,
       destination: removed ? null : _schedule!.dateFor(_weeks.single, _weekday),
     );
     Navigator.pop(context, result);
@@ -353,10 +374,14 @@ class _EditCourseViewState extends State<EditCourseView> {
 
   @override
   Widget build(BuildContext context) => ScheduleDraftGuard(
-    changed: _textEdited || _scheduleEdited,
+    changed:
+        _textEdited ||
+        _timeEdited ||
+        _seriesDates.changed ||
+        (_sessionDates?.changed ?? false),
     saving: _saving,
     child: Scaffold(
-      appBar: AppBar(title: Text(_single ? '调整这一次' : '编辑课程')),
+      appBar: AppBar(title: const Text('编辑课程')),
       body: SafeArea(
         child: ScheduleForm(
           action: _saving
@@ -373,6 +398,37 @@ class _EditCourseViewState extends State<EditCourseView> {
               : _save,
           error: _error,
           children: [
+            if (_sessionDates != null) ...[
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                children: [
+                  Text('修改范围', style: Theme.of(context).textTheme.titleMedium),
+                  SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    segments: [
+                      const ButtonSegment(value: true, label: Text('仅本次')),
+                      ButtonSegment(
+                        value: false,
+                        label: Text('全部 $_meetingCount 次'),
+                      ),
+                    ],
+                    selected: {_single},
+                    onSelectionChanged: _saving
+                        ? null
+                        : (selection) {
+                            FocusManager.instance.primaryFocus?.unfocus();
+                            setState(() {
+                              _single = selection.single;
+                              if (_schedule != null) _error = null;
+                            });
+                          },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
             Padding(
               padding: const EdgeInsets.only(bottom: 16),
               child: Text(
@@ -437,8 +493,8 @@ class _EditCourseViewState extends State<EditCourseView> {
                 onChanged: _saving
                     ? null
                     : (v) => setState(() {
-                        _weekday = v!;
-                        _scheduleEdited = true;
+                        _dates.weekday = v!;
+                        _dates.changed = true;
                       }),
               ),
             if (_periods == null) ...[
@@ -453,7 +509,7 @@ class _EditCourseViewState extends State<EditCourseView> {
                       : () => setState(() {
                           _startClock = _endClock = null;
                           _start = _end = 0;
-                          _scheduleEdited = true;
+                          _timeEdited = true;
                         }),
                   child: const Text('改用课表时段'),
                 )
@@ -495,7 +551,7 @@ class _EditCourseViewState extends State<EditCourseView> {
                               } else {
                                 _end = v!;
                               }
-                              _scheduleEdited = true;
+                              _timeEdited = true;
                             }),
                     ),
                   ),
@@ -538,8 +594,8 @@ class _EditCourseViewState extends State<EditCourseView> {
                   onChanged: _saving
                       ? null
                       : (next) => setState(() {
-                          _weeks = next;
-                          _scheduleEdited = true;
+                          _dates.weeks = next;
+                          _dates.changed = true;
                         }),
                 ),
               ],

@@ -461,11 +461,7 @@ class _PhotoScheduleImportViewState extends State<PhotoScheduleImportView> {
             padding: EdgeInsets.symmetric(vertical: 8),
             child: Text('识别前请确认图片属于同一份课表。确认发送后，所选图片会发送到 DeepSeek，可能消耗账户余额。'),
           ),
-          TextButton(
-            onPressed: _locked ? null : _openSettings,
-            child: const Text('DeepSeek 设置'),
-          ),
-          if (_recognizing) const RecognitionProgress(),
+          DeepSeekSettingsLink(onPressed: _locked ? null : _openSettings),
           if (_error.isNotEmpty)
             Semantics(
               liveRegion: true,
@@ -481,18 +477,12 @@ class _PhotoScheduleImportViewState extends State<PhotoScheduleImportView> {
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            FilledButton(
-              onPressed: _locked || _images.isEmpty ? null : _recognize,
-              child: Text(_recognizing ? 'AI 正在识别…' : 'AI 识别课表'),
-            ),
-            if (_recognizing)
-              TextButton(onPressed: _cancel, child: const Text('取消识别')),
-          ],
-        ),
+        child: _recognizing
+            ? RecognitionProgress(onCancel: _cancel)
+            : FilledButton(
+                onPressed: _locked || _images.isEmpty ? null : _recognize,
+                child: const Text('AI 识别课表'),
+              ),
       ),
     ),
   );

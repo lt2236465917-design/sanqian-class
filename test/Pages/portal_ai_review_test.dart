@@ -972,7 +972,7 @@ void main() {
       if (failure == 'cancel') {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
-        await tester.tap(find.text('取消识别'));
+        await tester.tap(find.text('取消复核'));
         await tester.pumpAndSettle();
         reply.complete({
           'courses': [course('迟到结果')],

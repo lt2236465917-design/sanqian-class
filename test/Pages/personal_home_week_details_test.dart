@@ -113,9 +113,9 @@ void main() {
       if (rejectOutOfRange) {
         expect(find.textContaining('99'), findsNothing);
       }
-      await tester.tap(find.byTooltip('关闭详情'));
+      await tester.tapAt(const Offset(8, 8));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('关闭详情'), findsNothing);
+      expect(find.byType(BottomSheet), findsNothing);
     }
 
     await openDetails('字符串周次');

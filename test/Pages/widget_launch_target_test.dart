@@ -76,15 +76,15 @@ void main() {
       final notifier = ValueNotifier<WidgetLaunchTarget?>(target());
       await mount(tester, notifier, loader: () => loaded.future);
       await tester.pump();
-      expect(find.text('课程详情'), findsNothing);
+      expect(find.byType(BottomSheet), findsNothing);
       loaded.complete(schedule);
       await tester.pumpAndSettle();
-      expect(find.text('课程详情'), findsOneWidget);
+      expect(find.byType(BottomSheet), findsOneWidget);
       expect(find.text('周六 · 08:00–08:50'), findsOneWidget);
       expect(notifier.value, isNull);
-      await tester.tap(find.byTooltip('关闭详情'));
+      await tester.drag(find.byType(BottomSheet), const Offset(0, 600));
       await tester.pumpAndSettle();
-      expect(find.text('课程详情'), findsNothing);
+      expect(find.byType(BottomSheet), findsNothing);
     },
   );
 
@@ -94,7 +94,7 @@ void main() {
     await tester.pumpAndSettle();
     notifier.value = target();
     await tester.pumpAndSettle();
-    expect(find.text('课程详情'), findsOneWidget);
+    expect(find.byType(BottomSheet), findsOneWidget);
     expect(find.text('6406').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -105,11 +105,11 @@ void main() {
       final notifier = ValueNotifier<WidgetLaunchTarget?>(target('2.999.1'));
       await mount(tester, notifier);
       await tester.pumpAndSettle();
-      expect(find.text('课程详情'), findsNothing);
+      expect(find.byType(BottomSheet), findsNothing);
       expect(find.text('这条课程安排已变化，请查看当前课表。'), findsOneWidget);
       notifier.value = target('3.7.1');
       await tester.pumpAndSettle();
-      expect(find.text('课程详情'), findsNothing);
+      expect(find.byType(BottomSheet), findsNothing);
       expect(notifier.value, isNull);
     },
   );
@@ -122,7 +122,7 @@ void main() {
     );
     await mount(tester, notifier, now: DateTime(2026, 10, 16));
     await tester.pumpAndSettle();
-    expect(find.text('课程详情'), findsNothing);
+    expect(find.byType(BottomSheet), findsNothing);
     expect(find.text('艺术史').hitTestable(), findsWidgets);
     expect(find.textContaining('10月17日').hitTestable(), findsWidgets);
     expect(tester.takeException(), isNull);

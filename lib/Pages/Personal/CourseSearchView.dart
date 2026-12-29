@@ -203,6 +203,7 @@ class _CourseSearchViewState extends State<CourseSearchView> {
                           ? entry.thisWeek
                           : entry.meeting;
                       return Card(
+                        color: regularCourseCardColor(colors),
                         clipBehavior: Clip.antiAlias,
                         margin: const EdgeInsets.only(bottom: 10),
                         child: Semantics(

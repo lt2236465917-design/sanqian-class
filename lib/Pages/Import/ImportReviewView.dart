@@ -17,6 +17,7 @@ import 'Widgets/ImportSourceImages.dart';
 enum _ImportStage {
   idle,
   recognizing,
+  recheckingPhotos,
   reviewingAI,
   comparing,
   confirming,
@@ -100,7 +101,9 @@ class _ImportReviewViewState extends State<ImportReviewView> {
   int? _target;
   _ImportStage _stage = _ImportStage.idle;
   bool get _busy => _stage != _ImportStage.idle;
-  bool _recognizing = false;
+  bool get _recognizing =>
+      _stage == _ImportStage.recognizing ||
+      _stage == _ImportStage.recheckingPhotos;
   bool _portalAICompleted = false;
   List<Map<String, dynamic>>? _beforeAI;
   bool _loadingTables = true;
@@ -355,8 +358,9 @@ class _ImportReviewViewState extends State<ImportReviewView> {
     if (accepted != true || !mounted) return;
     final ticket = ++_recognitionTicket;
     setState(() {
-      _stage = _ImportStage.recognizing;
-      _recognizing = true;
+      _stage = withOCR
+          ? _ImportStage.recheckingPhotos
+          : _ImportStage.recognizing;
       _error = null;
       if (withOCR) _ocrAttempted = true;
     });
@@ -380,10 +384,7 @@ class _ImportReviewViewState extends State<ImportReviewView> {
             .invokeMapMethod<String, dynamic>('recognizeText', {'text': text});
       }
       if (!mounted || ticket != _recognitionTicket) return;
-      setState(() {
-        _recognizing = false;
-        _stage = _ImportStage.reviewingAI;
-      });
+      setState(() => _stage = _ImportStage.reviewingAI);
       final candidates = (result?['courses'] as List? ?? [])
           .map((c) => Map<String, dynamic>.from(c))
           .toList();
@@ -508,10 +509,7 @@ class _ImportReviewViewState extends State<ImportReviewView> {
       }
     } finally {
       if (mounted && ticket == _recognitionTicket) {
-        setState(() {
-          _stage = _ImportStage.idle;
-          _recognizing = false;
-        });
+        setState(() => _stage = _ImportStage.idle);
       }
     }
   }
@@ -859,9 +857,13 @@ class _ImportReviewViewState extends State<ImportReviewView> {
     } finally {
       if (mounted && ticket == _recognitionTicket) {
         setState(() {
+          _error =
+              _stage == _ImportStage.recheckingPhotos ||
+                  _portalAICompleted ||
+                  !_hasPortalText
+              ? '已取消复核，当前核对内容已保留'
+              : '已取消识别，当前核对内容已保留';
           _stage = _ImportStage.idle;
-          _recognizing = false;
-          _error = '已取消识别，当前核对内容已保留';
         });
       }
     }
@@ -1175,9 +1177,10 @@ class _ImportReviewViewState extends State<ImportReviewView> {
                     _committed
                         ? '课表已保存'
                         : switch (_stage) {
-                            _ImportStage.idle => '保存课表',
-                            _ImportStage.recognizing => 'AI 正在识别…',
-                            _ImportStage.reviewingAI => '等待核对 AI 结果',
+                            _ImportStage.idle ||
+                            _ImportStage.recognizing ||
+                            _ImportStage.recheckingPhotos ||
+                            _ImportStage.reviewingAI => '保存课表',
                             _ImportStage.comparing => '正在比较导入变化…',
                             _ImportStage.confirming => '等待确认保存',
                             _ImportStage.saving => '正在保存课表…',
@@ -1217,11 +1220,18 @@ class _ImportReviewViewState extends State<ImportReviewView> {
                       subtitle: '点按课程可修改识别结果与上课安排。',
                     ),
                   ),
-                if (_offersOCR) ...[
-                  OutlinedButton(
-                    onPressed: _busy ? null : () => _assist(withOCR: true),
-                    child: const Text('AI 复核课表'),
-                  ),
+                if (_offersOCR || _stage == _ImportStage.recheckingPhotos) ...[
+                  if (_stage == _ImportStage.recheckingPhotos)
+                    RecognitionProgress(
+                      reviewing: true,
+                      outlined: true,
+                      onCancel: _cancelRecognition,
+                    )
+                  else
+                    OutlinedButton(
+                      onPressed: _busy ? null : () => _assist(withOCR: true),
+                      child: const Text('AI 复核课表'),
+                    ),
                   const Padding(
                     padding: EdgeInsets.only(top: 8),
                     child: Text(
@@ -1236,22 +1246,22 @@ class _ImportReviewViewState extends State<ImportReviewView> {
                   ),
                 if (widget.source == 'school-portal' &&
                     (_hasPortalText || _courses.isNotEmpty))
-                  FilledButton(
-                    onPressed: _busy ? null : _assist,
-                    child: Text(
-                      _portalAICompleted
-                          ? 'AI 复核课表'
-                          : _hasPortalText
-                          ? 'AI 识别网页课表'
-                          : 'AI 辅助核对课表文字',
+                  if (_stage == _ImportStage.recognizing)
+                    RecognitionProgress(
+                      reviewing: _portalAICompleted || !_hasPortalText,
+                      onCancel: _cancelRecognition,
+                    )
+                  else
+                    FilledButton(
+                      onPressed: _busy ? null : _assist,
+                      child: Text(
+                        _portalAICompleted
+                            ? 'AI 复核课表'
+                            : _hasPortalText
+                            ? 'AI 识别网页课表'
+                            : 'AI 辅助核对课表文字',
+                      ),
                     ),
-                  ),
-                if (_recognizing) const RecognitionProgress(),
-                if (_recognizing)
-                  TextButton(
-                    onPressed: _cancelRecognition,
-                    child: const Text('取消识别'),
-                  ),
                 const SizedBox(height: 16),
                 TextField(
                   controller: _school,

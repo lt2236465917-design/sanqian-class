@@ -7,6 +7,9 @@ const personalAppName = '三千上课';
 
 ThemeData personalTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
+  final pageBackground = dark
+      ? const Color(0xFF17151C)
+      : const Color(0xFFFAFAFA);
   final scheme =
       ColorScheme.fromSeed(
         seedColor: const Color(0xFF73578F),
@@ -31,9 +34,7 @@ ThemeData personalTheme(Brightness brightness) {
         TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
       },
     ),
-    scaffoldBackgroundColor: dark
-        ? const Color(0xFF17151C)
-        : const Color(0xFFF7F6F3),
+    scaffoldBackgroundColor: pageBackground,
     textTheme: TextTheme(
       titleLarge: TextStyle(
         fontSize: DesignTokens.fontTitle,
@@ -75,7 +76,7 @@ ThemeData personalTheme(Brightness brightness) {
       systemOverlayStyle:
           (dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
               .copyWith(statusBarColor: Colors.transparent),
-      backgroundColor: dark ? const Color(0xFF17151C) : const Color(0xFFF7F6F3),
+      backgroundColor: pageBackground,
       foregroundColor: scheme.onSurface,
       surfaceTintColor: Colors.transparent,
       elevation: 0,

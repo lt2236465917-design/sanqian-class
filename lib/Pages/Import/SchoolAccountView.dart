@@ -383,13 +383,7 @@ class _SchoolAccountViewState extends State<SchoolAccountView> {
             '读取到课表后，用本机保存的 API Key 让 DeepSeek 识别课程、周次、时间和教室。只有你确认发送才会联网，并可能消耗账户余额。学校账号、密码和验证码不会一起发送。',
           ),
           const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.center,
-            child: TextButton(
-              onPressed: _busy ? null : _openSettings,
-              child: const Text('DeepSeek 设置'),
-            ),
-          ),
+          DeepSeekSettingsLink(onPressed: _busy ? null : _openSettings),
         ],
       ),
     ),

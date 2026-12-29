@@ -66,7 +66,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('杨明刚'), findsWidgets);
     expect(find.text('周一 · 下午\n13:30–16:30'), findsOneWidget);
-    await tester.tap(find.byTooltip('关闭详情'));
+    await tester.tapAt(const Offset(8, 8));
     await tester.pumpAndSettle();
     expect(find.text('日课表'), findsNWidgets(2));
     expect(find.byTooltip('下一周'), findsNothing);
@@ -274,7 +274,7 @@ void main() {
       expect(find.text('时间待定'), findsOneWidget);
       expect(find.text('周次待定'), findsOneWidget);
       expect(find.text('教师待定'), findsOneWidget);
-      await tester.tap(find.byTooltip('关闭详情'));
+      await tester.tapAt(const Offset(8, 8));
       await tester.pumpAndSettle();
       expect(
         tester
@@ -606,7 +606,7 @@ void main() {
       await tester.tap(find.text('导师课'));
       await tester.pumpAndSettle();
       expect(find.text('时间待定'), findsOneWidget);
-      await tester.tap(find.byTooltip('关闭详情'));
+      await tester.tapAt(const Offset(8, 8));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('tab-month')).hitTestable(),

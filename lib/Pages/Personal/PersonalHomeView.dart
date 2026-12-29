@@ -11,12 +11,12 @@ import '../../Models/CourseModel.dart';
 import '../../Models/PersonalSchedule.dart';
 import '../../Models/ScreenshotSchedule.dart';
 import '../../Models/WidgetLaunchTarget.dart';
+import '../../Resources/CourseCardBackground.dart';
 import '../../Resources/DesignTokens.dart';
 import '../../Utils/ClassTimeUtil.dart';
 import '../../Utils/CourseWeeks.dart';
 import '../../Utils/SavedCourseFacts.dart';
 import '../../Utils/ScheduleDerivedDataService.dart';
-import '../../Utils/ScheduleImportService.dart';
 import '../Settings/SettingsView.dart';
 import '../Import/SchoolAccountView.dart';
 import '../Import/PhotoScheduleImportView.dart';
@@ -34,11 +34,13 @@ import 'Widgets/WeekScheduleDetailPage.dart';
 enum _ScheduleTab { today, week, month }
 
 class PersonalHomeView extends StatefulWidget {
+  final CourseCardBackground cardBackground;
   final Future<PersonalSchedule> Function()? loader;
   final DateTime Function()? clock;
   final ValueNotifier<WidgetLaunchTarget?>? widgetTarget;
   const PersonalHomeView({
     super.key,
+    this.cardBackground = CourseCardBackground.water,
     this.loader,
     this.clock,
     this.widgetTarget,
@@ -435,7 +437,23 @@ class _PersonalHomeViewState extends State<PersonalHomeView>
               child: Column(
                 children: [
                   scheduleGridScaling(_header(schedule)),
-                  Expanded(child: _body(schedule)),
+                  Expanded(
+                    child: CardTheme(
+                      data: CardTheme.of(context).copyWith(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            DesignTokens.radiusMedium,
+                          ),
+                          side: BorderSide(
+                            color: _colors.outlineVariant.withValues(
+                              alpha: .45,
+                            ),
+                          ),
+                        ),
+                      ),
+                      child: _body(schedule),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -612,7 +630,10 @@ class _PersonalHomeViewState extends State<PersonalHomeView>
     return IndexedStack(
       index: _tab.index,
       children: [
-        _page(_ScheduleTab.today, _todayContent(schedule)),
+        TickerMode(
+          enabled: _tab == _ScheduleTab.today,
+          child: _page(_ScheduleTab.today, _todayContent(schedule)),
+        ),
         if (_visited.contains(_ScheduleTab.week))
           _swipePage(
             _ScheduleTab.week,
@@ -732,6 +753,7 @@ class _PersonalHomeViewState extends State<PersonalHomeView>
       if (later) ...[
         ScheduleCourseCard(
           key: const ValueKey('next-confirmed-course'),
+          background: widget.cardBackground,
           item: next,
           now: _now,
           featured: true,
@@ -852,15 +874,13 @@ class _PersonalHomeViewState extends State<PersonalHomeView>
       for (final row in rows)
         TableRow(
           children: [
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: Center(
-                child: Text(
-                  row,
-                  style: TextStyle(
-                    fontSize: DesignTokens.fontCaption,
-                    color: _colors.onSurfaceVariant,
-                  ),
+            Center(
+              child: Text(
+                row,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: DesignTokens.fontCaption,
+                  color: _colors.onSurfaceVariant,
                 ),
               ),
             ),
@@ -881,38 +901,13 @@ class _PersonalHomeViewState extends State<PersonalHomeView>
         child: InkWell(
           onTap: () => unawaited(_openWeekDetail(schedule)),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: [
-                    const Text(
-                      '本周分布',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    Text(
-                      '${occurrences.length} 节 · 完整周表  ›',
-                      style: TextStyle(fontSize: 13, color: _colors.primary),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                scheduleGridScaling(
-                  Table(
-                    columnWidths: const {0: FixedColumnWidth(32)},
-                    defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-                    children: children,
-                  ),
-                ),
-              ],
+            padding: const EdgeInsets.all(DesignTokens.spaceMd),
+            child: scheduleGridScaling(
+              Table(
+                columnWidths: const {0: FixedColumnWidth(32)},
+                defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+                children: children,
+              ),
             ),
           ),
         ),
@@ -924,7 +919,14 @@ class _PersonalHomeViewState extends State<PersonalHomeView>
     final height = (MediaQuery.textScalerOf(context).scale(11) * 2.8 + 12)
         .clamp(46.0, 62.0);
     if (courses.isEmpty) {
-      return SizedBox(height: height);
+      return Container(
+        height: height,
+        margin: const EdgeInsets.all(1),
+        decoration: BoxDecoration(
+          color: _colors.surfaceContainerHighest.withValues(alpha: .42),
+          borderRadius: BorderRadius.circular(5),
+        ),
+      );
     }
     final ordered = courses;
     // This overview shows distinct courses in a day part, not individual periods.
@@ -971,7 +973,7 @@ class _PersonalHomeViewState extends State<PersonalHomeView>
       padding: const EdgeInsets.symmetric(horizontal: 2),
       decoration: BoxDecoration(
         color: color.withValues(alpha: .16),
-        borderRadius: BorderRadius.circular(DesignTokens.radiusSmall),
+        borderRadius: BorderRadius.circular(5),
       ),
       child: Text(
         _compactCourseName(item.course.name),
@@ -993,7 +995,7 @@ class _PersonalHomeViewState extends State<PersonalHomeView>
     alignment: Alignment.center,
     decoration: BoxDecoration(
       color: _colors.surfaceContainerHighest.withValues(alpha: .72),
-      borderRadius: BorderRadius.circular(DesignTokens.radiusSmall),
+      borderRadius: BorderRadius.circular(5),
     ),
     child: Text(
       '+$count 门',
@@ -1415,36 +1417,19 @@ class _PersonalHomeViewState extends State<PersonalHomeView>
                       ),
                     ),
                     const SizedBox(height: DesignTokens.spaceXs),
-                    if (today && !selected)
-                      Container(
-                        width: 16,
-                        height: 2,
-                        decoration: BoxDecoration(
-                          color: _colors.primary,
-                          borderRadius: BorderRadius.circular(1),
-                        ),
-                      )
-                    else
-                      SizedBox(
-                        height: 4,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            for (var n = 0; n < count && n < 3; n++)
-                              Container(
-                                width: 4,
-                                height: 4,
-                                margin: const EdgeInsets.symmetric(
-                                  horizontal: 1,
-                                ),
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: selected ? color : _colors.primary,
-                                ),
+                    SizedBox.square(
+                      dimension: 4,
+                      child: count == 0
+                          ? null
+                          : DecoratedBox(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: selected
+                                    ? _colors.onPrimary
+                                    : _colors.primary,
                               ),
-                          ],
-                        ),
-                      ),
+                            ),
+                    ),
                   ],
                 ),
               ),
@@ -1515,6 +1500,7 @@ class _PersonalHomeViewState extends State<PersonalHomeView>
       result.add(
         ScheduleCourseCard(
           item: occurrence,
+          background: widget.cardBackground,
           now: _now,
           featured:
               highlightNext &&
@@ -1553,34 +1539,6 @@ class _PersonalHomeViewState extends State<PersonalHomeView>
     ),
   );
 
-  String _courseInfo(Course course) {
-    final info = (course.info ?? '').trim();
-    final code = (course.classNumber ?? '').trim();
-    String? source;
-    try {
-      final data = jsonDecode(course.data ?? '{}');
-      final metadata = data is Map
-          ? data[ScheduleImportService.rowMetadataKey]
-          : null;
-      final key = metadata is Map ? metadata['source_key'] : null;
-      final parts = key is String ? jsonDecode(key) : null;
-      if (parts is List && parts.isNotEmpty) {
-        source = switch (parts.first) {
-          'school-portal' => '学校课表',
-          'photos' => '课表截图',
-          _ => null,
-        };
-      }
-    } on FormatException {
-      // Older courses can have unstructured data; keep their original notes.
-    }
-    return [
-      if (code.isNotEmpty && !info.contains('课程代码：')) '课程代码：$code',
-      if (source != null && !info.contains('来源：')) '来源：$source',
-      if (info.isNotEmpty) info,
-    ].join('\n');
-  }
-
   void _details(
     Course course,
     PersonalSchedule schedule, {
@@ -1588,7 +1546,6 @@ class _PersonalHomeViewState extends State<PersonalHomeView>
     CourseOccurrence? occurrence,
   }) {
     final facts = SavedCourseFacts.fromCourse(course);
-    final info = _courseInfo(course);
     final period = ClassTimeUtil.rangeLabel(
       schedule.periods,
       course.startTime ?? 0,
@@ -1617,6 +1574,16 @@ class _PersonalHomeViewState extends State<PersonalHomeView>
     final conflicts = nearest == null
         ? const <CourseOccurrence>[]
         : schedule.conflictsFor(nearest).toList();
+    final dateLabel = nearest == null
+        ? null
+        : '${_date(nearest.date)} · 第 ${nearest.week} 周';
+    final weekLabel = ScreenshotSchedule.formatWeeks(weeks);
+    Future<void> edit(BuildContext sheet) async {
+      Navigator.pop(sheet);
+      await _open(EditCourseView(course: course, occurrence: nearest));
+      onChanged?.call();
+    }
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -1636,86 +1603,35 @@ class _PersonalHomeViewState extends State<PersonalHomeView>
                     children: [
                       Expanded(
                         child: Text(
-                          '课程详情',
-                          style: TextStyle(
-                            color: _colors.onSurfaceVariant,
-                            fontWeight: FontWeight.w600,
+                          course.name ?? '未命名课程',
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
+                            height: 1.35,
                           ),
                         ),
                       ),
-                      TextButton.icon(
-                        onPressed: () async {
-                          Navigator.pop(context);
-                          await _open(EditCourseView(course: course));
-                          onChanged?.call();
-                        },
-                        icon: const Icon(Icons.edit_outlined, size: 18),
-                        label: const Text('编辑'),
-                      ),
                       IconButton(
-                        tooltip: '关闭详情',
-                        onPressed: () => Navigator.pop(context),
-                        icon: const Icon(Icons.close_rounded),
+                        tooltip: '编辑',
+                        onPressed: () => edit(context),
+                        icon: const Icon(Icons.edit_outlined),
                       ),
                     ],
                   ),
-                  Text(
-                    course.name ?? '未命名课程',
-                    style: const TextStyle(
-                      fontSize: 25,
-                      fontWeight: FontWeight.w700,
-                      height: 1.4,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  if (nearest != null) ...[
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (onChanged != null)
-                          Text('${_date(nearest.date)} · 第 ${nearest.week} 周')
-                        else
-                          ActionChip(
-                            avatar: const Icon(
-                              Icons.calendar_month_outlined,
-                              size: 18,
-                            ),
-                            label: Text(
-                              '${_date(nearest.date)} · 第 ${nearest.week} 周  ›',
-                            ),
-                            tooltip: '在月课表查看当日课程',
-                            onPressed: () {
+                  const SizedBox(height: DesignTokens.spaceMd),
+                  if (nearest != null)
+                    _detailLine(
+                      Icons.calendar_month_outlined,
+                      '本次上课 · $dateLabel',
+                      onTap: onChanged == null
+                          ? () {
                               Navigator.pop(context);
                               _selectTab(_ScheduleTab.month.index);
                               setState(() => _monthDay = nearest.date);
                               _toTop(_ScheduleTab.month);
-                            },
-                          ),
-                        if (weeks.length > 1 && course.id != null)
-                          ActionChip(
-                            avatar: const Icon(
-                              Icons.edit_calendar_outlined,
-                              size: 18,
-                            ),
-                            label: const Text('只改这一次'),
-                            tooltip: '调整或取消${_date(nearest.date)}这次课',
-                            onPressed: () async {
-                              Navigator.pop(context);
-                              await _open(
-                                EditCourseView(
-                                  course: course,
-                                  occurrence: nearest,
-                                ),
-                              );
-                              onChanged?.call();
-                            },
-                          ),
-                      ],
+                            }
+                          : null,
                     ),
-                    const SizedBox(height: 14),
-                  ],
                   _detailLine(
                     Icons.schedule_rounded,
                     scheduled
@@ -1740,13 +1656,7 @@ class _PersonalHomeViewState extends State<PersonalHomeView>
                   _detailLine(Icons.person_outline_rounded, facts.teacherLabel),
                   if ((facts.section ?? '').isNotEmpty)
                     _detailLine(Icons.groups_outlined, '教学班：${facts.section}'),
-                  if ((facts.courseCode ?? '').isNotEmpty &&
-                      !info.contains(facts.courseCode!))
-                    _detailLine(Icons.tag_outlined, '课程代码：${facts.courseCode}'),
-                  _detailLine(
-                    Icons.date_range_outlined,
-                    ScreenshotSchedule.formatWeeks(weeks),
-                  ),
+                  _detailLine(Icons.date_range_outlined, weekLabel),
                   if ((course.testTime ?? '').trim().isNotEmpty)
                     _detailLine(
                       Icons.event_outlined,
@@ -1759,17 +1669,6 @@ class _PersonalHomeViewState extends State<PersonalHomeView>
                       course.testLocation!.trim(),
                       prefix: '考试地点',
                     ),
-                  if (info.isNotEmpty) ...[
-                    const Divider(height: 16),
-                    Text(
-                      info,
-                      style: TextStyle(
-                        height: 1.7,
-                        fontSize: 13,
-                        color: _colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ),
@@ -1779,9 +1678,13 @@ class _PersonalHomeViewState extends State<PersonalHomeView>
     );
   }
 
-  Widget _detailLine(IconData icon, String text, {String? prefix}) => Padding(
-    padding: const EdgeInsets.only(bottom: DesignTokens.spaceLg),
-    child: Row(
+  Widget _detailLine(
+    IconData icon,
+    String text, {
+    String? prefix,
+    VoidCallback? onTap,
+  }) {
+    final line = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
@@ -1798,7 +1701,26 @@ class _PersonalHomeViewState extends State<PersonalHomeView>
             ),
           ),
         ),
+        if (onTap != null)
+          Icon(Icons.chevron_right_rounded, color: _colors.primary, size: 20),
       ],
-    ),
-  );
+    );
+    if (onTap == null) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: DesignTokens.spaceLg),
+        child: line,
+      );
+    }
+    return Tooltip(
+      message: '在月课表查看当日课程',
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(DesignTokens.radiusSmall),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: DesignTokens.spaceMd),
+          child: line,
+        ),
+      ),
+    );
+  }
 }

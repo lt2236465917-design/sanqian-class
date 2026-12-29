@@ -4,12 +4,12 @@ import 'package:flutter/material.dart';
 class ScheduleStatusBadge extends StatelessWidget {
   final String label;
   final bool emphasized;
-  final bool inverse;
+  final bool translucent;
   const ScheduleStatusBadge(
     this.label, {
     super.key,
     this.emphasized = false,
-    this.inverse = false,
+    this.translucent = false,
   });
 
   @override
@@ -18,8 +18,8 @@ class ScheduleStatusBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: inverse
-            ? Colors.white.withValues(alpha: .16)
+        color: translucent
+            ? colors.surface.withValues(alpha: .8)
             : emphasized
             ? colors.primaryContainer
             : colors.surfaceContainerHighest,
@@ -30,8 +30,8 @@ class ScheduleStatusBadge extends StatelessWidget {
         style: TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.w600,
-          color: inverse
-              ? Colors.white
+          color: translucent
+              ? colors.primary
               : emphasized
               ? colors.onPrimaryContainer
               : colors.onSurfaceVariant,

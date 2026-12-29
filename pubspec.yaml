@@ -5,7 +5,7 @@ description: 三千上课 — 个人离线课表
 # pub.dev using `pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 
-version: 1.1.0+8
+version: 1.1.0+10
 
 environment:
   sdk: ">=3.9.0 <4.0.0"
@@ -53,6 +53,12 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  shaders:
+    - shaders/timetable_water.frag
+    - shaders/timetable_dawn.frag
+    - shaders/timetable_mist.frag
+    - shaders/timetable_rain.frag
+    - shaders/timetable_aurora.frag
   assets:
     - res/personal-icon.png
     - res/mascot/cold-start-splash.mp4

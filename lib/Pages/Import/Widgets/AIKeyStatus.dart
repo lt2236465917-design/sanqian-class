@@ -2,6 +2,24 @@ import 'package:flutter/material.dart';
 
 import '../../../Utils/ScheduleDerivedDataService.dart';
 
+class DeepSeekSettingsLink extends StatelessWidget {
+  final VoidCallback? onPressed;
+
+  const DeepSeekSettingsLink({super.key, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: TextButton(
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        backgroundColor: Colors.transparent,
+        overlayColor: Colors.transparent,
+      ),
+      child: const Text('DeepSeek 设置'),
+    ),
+  );
+}
+
 /// Reads only whether a key is stored, never the key or remote account state.
 class AIKeyStatus extends StatefulWidget {
   final int revision;

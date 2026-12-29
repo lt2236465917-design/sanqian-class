@@ -135,7 +135,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('原课程').hitTestable());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('编辑'));
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部 3 次'));
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 30)),
     );

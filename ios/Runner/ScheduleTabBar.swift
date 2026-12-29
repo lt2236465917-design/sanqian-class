@@ -117,9 +117,14 @@ private final class ScheduleTabBarView: NSObject, FlutterPlatformView, UITabBarD
     channel = FlutterMethodChannel(name: "chaoxi/schedule_navigation/\(id)", binaryMessenger: messenger)
     super.init()
 
-    let items = [("日课表", "sun.max.fill"), ("周课表", "square.grid.3x3.fill"), ("月课表", "calendar")]
+    let items: [(String, UIImage?, UIImage?)] = [
+      ("日课表", UIImage(systemName: "sun.max"), UIImage(systemName: "sun.max.fill")),
+      ("周课表", UIImage(systemName: "square.grid.3x3"), UIImage(systemName: "square.grid.3x3.fill")),
+      ("月课表", Self.calendarImage(filled: false), Self.calendarImage(filled: true)),
+    ]
     host.tabBar.items = items.enumerated().map { index, item in
-      let tab = UITabBarItem(title: item.0, image: UIImage(systemName: item.1), tag: index)
+      let tab = UITabBarItem(title: item.0, image: item.1, selectedImage: item.2)
+      tab.tag = index
       tab.accessibilityIdentifier = "schedule-tab-\(index)"
       tab.accessibilityLabel = item.0
       return tab
@@ -144,6 +149,28 @@ private final class ScheduleTabBarView: NSObject, FlutterPlatformView, UITabBarD
   }
 
   deinit { channel.setMethodCallHandler(nil) }
+
+  // Use the same calendar silhouette in both states. Only the body fills in.
+  private static func calendarImage(filled: Bool) -> UIImage {
+    let renderer = UIGraphicsImageRenderer(size: CGSize(width: 26, height: 25))
+    return renderer.image { _ in
+      let body = UIBezierPath(roundedRect: CGRect(x: 1, y: 3, width: 24, height: 21), cornerRadius: 4)
+      body.usesEvenOddFillRule = true
+      let inset = filled
+        ? CGRect(x: 3, y: 8, width: 20, height: 1.5)
+        : CGRect(x: 3, y: 8, width: 20, height: 14)
+      body.append(UIBezierPath(roundedRect: inset, cornerRadius: filled ? 0.75 : 2))
+      for x in [7, 13, 19] {
+        for y in [13, 18] {
+          body.append(UIBezierPath(ovalIn: CGRect(x: CGFloat(x) - 1.4, y: CGFloat(y) - 1.4, width: 2.8, height: 2.8)))
+        }
+      }
+      body.fill()
+      for x in [6, 18] {
+        UIBezierPath(roundedRect: CGRect(x: x, y: 0, width: 2, height: 5), cornerRadius: 1).fill()
+      }
+    }.withRenderingMode(.alwaysTemplate)
+  }
 
   func view() -> UIView { host }
 

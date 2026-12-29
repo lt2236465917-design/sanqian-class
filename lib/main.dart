@@ -189,6 +189,7 @@ class _MyAppState extends State<MyApp> {
     );
     final page = _startupReady
         ? PersonalHomeView(
+            cardBackground: model.cardBackground,
             widgetTarget: _widgetTarget,
             loader: widget.scheduleLoader,
             clock: widget.clock,

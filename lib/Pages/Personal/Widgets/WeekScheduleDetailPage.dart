@@ -37,20 +37,23 @@ class WeekScheduleDetailPage extends StatelessWidget {
 
   Widget _buildGrid(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final occurrences = schedule.inWeek(week);
+    // Size the grid for the whole term, but never merge courses across weeks.
     final axis = _TimeAxis.fromSchedule(
       schedule.periods,
-      occurrences,
+      schedule.occurrences,
       MediaQuery.textScalerOf(context).scale(1),
     );
-    final placed = <_TimeCourse>[];
-    for (final item in occurrences) {
+    final byWeek = <int, List<_TimeCourse>>{};
+    for (final item in schedule.occurrences) {
       final bounds = axis.boundsFor(
         item.course.startTime ?? 0,
         item.course.timeCount ?? 0,
       );
-      if (bounds != null) placed.add(_TimeCourse(item, bounds.$1, bounds.$2));
+      if (bounds == null) continue;
+      (byWeek[item.week] ??= []).add(_TimeCourse(item, bounds.$1, bounds.$2));
     }
+    final term = byWeek.map((key, entries) => MapEntry(key, _blocks(entries)));
+    final blocks = term[week] ?? const <_CourseBlock>[];
     final today = schedule.weekAt(now) == week ? now.weekday : 0;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: Theme.of(context).brightness == Brightness.dark
@@ -185,7 +188,7 @@ class WeekScheduleDetailPage extends StatelessWidget {
                   ).copyWith(scrollbars: false),
                   child: LayoutBuilder(
                     builder: (context, constraints) {
-                      if (placed.isEmpty) {
+                      if (term.isEmpty) {
                         return Center(
                           child: Text(
                             '这一周暂无课程',
@@ -193,15 +196,22 @@ class WeekScheduleDetailPage extends StatelessWidget {
                           ),
                         );
                       }
-                      final blocks = _blocks(placed);
                       final dayWidth = math.max(
                         0.0,
                         (constraints.maxWidth - 24 - _timeWidth) / 7,
                       );
-                      axis.fitCourseText(blocks, dayWidth, context);
-                      final first = axis.y(
-                        placed.map((entry) => entry.startRow).reduce(math.min),
+                      axis.fitCourseText(
+                        term.values.expand((entries) => entries),
+                        dayWidth,
+                        context,
                       );
+                      final first = blocks.isEmpty
+                          ? 0.0
+                          : axis.y(
+                              blocks
+                                  .map((entry) => entry.startRow)
+                                  .reduce(math.min),
+                            );
                       final viewport = constraints.maxHeight;
                       // Keep the morning visible if the first class already fits.
                       // On a late start, reveal the first class with some context.
@@ -255,6 +265,29 @@ class WeekScheduleDetailPage extends StatelessWidget {
                                       ),
                                     ),
                                   ),
+                                  if (blocks.isEmpty)
+                                    Positioned(
+                                      top: 0,
+                                      left: 0,
+                                      right: 0,
+                                      height: math.min(viewport, axis.height),
+                                      child: Center(
+                                        child: ColoredBox(
+                                          color: colors.surface,
+                                          child: Padding(
+                                            padding: const EdgeInsets.all(
+                                              DesignTokens.spaceSm,
+                                            ),
+                                            child: Text(
+                                              '这一周暂无课程',
+                                              style: TextStyle(
+                                                color: colors.onSurfaceVariant,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                   for (final block in blocks)
                                     Positioned(
                                       left: (block.day - 1) * dayWidth + 2,
@@ -503,8 +536,8 @@ class _TimeAxis {
       }
     }
     // Exact clock slots are append-only in storage so edits never renumber
-    // another course. Insert just this week's custom slots into the display
-    // axis, retaining the original order of named bands and multi-period rows.
+    // another course. Include the term's used slots even on weeks off, while
+    // retaining the original order of named bands and multi-period rows.
     final order = <int>[];
     final custom = <int>[];
     final clockAxis = periods.every((p) => '${p['start'] ?? ''}'.isNotEmpty);
@@ -585,11 +618,12 @@ class _TimeAxis {
 
   /// Every class row uses the tallest cell, so the grid stays even.
   void fitCourseText(
-    List<_CourseBlock> blocks,
+    Iterable<_CourseBlock> blocks,
     double dayWidth,
     BuildContext context,
   ) {
     final textWidth = math.max(8.0, dayWidth - 12);
+    final heights = <Course, double>{};
     var uniform = 0.0;
     for (final row in rows) {
       if (!row.isBreak) uniform = math.max(uniform, row.height);
@@ -604,7 +638,14 @@ class _TimeAxis {
       for (var i = block.startRow; i < block.endRow && i < rows.length; i++) {
         if (rows[i].isBreak) breakHeight += rows[i].height;
       }
-      final needed = _courseTextHeight(block, textWidth, context) + 20;
+      var needed = 20.0 + 6 * (block.courses.length - 1);
+      for (final entry in block.courses) {
+        final course = entry.item.course;
+        needed += heights.putIfAbsent(
+          course,
+          () => _courseTextHeight(course, textWidth, context),
+        );
+      }
       final perRow = math.max(0.0, (needed - breakHeight) / teaching.length);
       uniform = math.max(uniform, perRow);
     }
@@ -668,30 +709,13 @@ List<_CourseBlock> _blocks(List<_TimeCourse> courses) {
 }
 
 double _courseTextHeight(
-  _CourseBlock block,
+  Course course,
   double textWidth,
   BuildContext context,
-) {
-  var height = 0.0;
-  for (var i = 0; i < block.courses.length; i++) {
-    if (i > 0) height += 6;
-    final course = block.courses[i].item.course;
-    height += _textHeight(
-      _courseName(course),
-      _courseNameStyle,
-      textWidth,
-      context,
-    );
-    height += 2;
-    height += _textHeight(
-      _courseRoom(course),
-      _courseRoomStyle,
-      textWidth,
-      context,
-    );
-  }
-  return height;
-}
+) =>
+    _textHeight(_courseName(course), _courseNameStyle, textWidth, context) +
+    2 +
+    _textHeight(_courseRoom(course), _courseRoomStyle, textWidth, context);
 
 double _textHeight(
   String text,
